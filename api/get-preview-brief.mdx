@@ -1,0 +1,187 @@
+---
+title: "get_preview_brief"
+description: "Returns the repo map, inspection plan, constraints, and /preview deliverable spec."
+---
+
+Call `get_preview_brief` before writing or updating a `/preview` page. Capy inspects the repo, detects the framework, maps likely component and style directories, and returns a structured brief the agent should follow before writing any code.
+
+<Note>
+  This tool returns results in two forms: a machine-readable `structuredContent` object (consumed directly by MCP clients that support structured output) and a `content[0].text` JSON string (for host compatibility with clients that only read text content). Both contain the same data.
+</Note>
+
+## Parameters
+
+<ParamField path="task" type="'build_preview' | 'update_preview'" default="build_preview">
+  Whether the agent is creating `/preview` from scratch or updating an existing one.
+</ParamField>
+
+<ParamField path="changedFiles" type="string[]">
+  Files changed since the previous preview pass, when known. Used to scope the update strategy and warnings.
+</ParamField>
+
+<ParamField path="userGoal" type="string">
+  The user's original request. Capy injects it into the returned `instructions` string so the agent stays aligned with the task.
+</ParamField>
+
+## Response
+
+<ResponseField name="project_facts" type="object" required>
+  Detected facts about the repo's framework, routing, preview target, and directory layout.
+
+  <Expandable title="properties">
+    <ResponseField name="framework" type="'next-app-router' | 'next-pages-router' | 'react-router' | 'react-no-router' | 'unknown'" required>
+      The detected framework and router variant.
+    </ResponseField>
+
+    <ResponseField name="routing_style" type="'app-router' | 'pages-router' | 'react-router' | 'none' | 'unknown'" required>
+      The routing convention in use, derived from the detected framework.
+    </ResponseField>
+
+    <ResponseField name="preview_route" type="string" required>
+      The URL path where the `/preview` page should be served (e.g. `/preview`).
+    </ResponseField>
+
+    <ResponseField name="preview_entry_file" type="string" required>
+      The file path the agent should create or update for the preview page (e.g. `src/app/preview/page.tsx`).
+    </ResponseField>
+
+    <ResponseField name="package_manager" type="'npm' | 'pnpm' | 'yarn' | 'bun'" required>
+      The detected package manager for the repo.
+    </ResponseField>
+
+    <ResponseField name="likely_component_dirs" type="string[]" required>
+      Directories Capy believes contain React components. The agent should traverse all of them.
+    </ResponseField>
+
+    <ResponseField name="likely_style_files" type="string[]" required>
+      CSS, SCSS, or theme files likely to contain design tokens (colors, spacing, typography).
+    </ResponseField>
+
+    <ResponseField name="likely_page_dirs" type="string[]" required>
+      Directories that contain routing entry points (app shell, pages, or route files).
+    </ResponseField>
+
+    <ResponseField name="likely_ui_dirs" type="string[]" required>
+      Directories likely to contain primitive UI components (e.g. a `ui/` or `primitives/` folder).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="inspection_plan" type="object[]" required>
+  Ordered steps the agent should follow before writing code. Each step names a concrete action, the files or directories to target, and the reason.
+
+  <Expandable title="properties">
+    <ResponseField name="step" type="number" required>
+      Step index (1-based).
+    </ResponseField>
+
+    <ResponseField name="action" type="string" required>
+      Human-readable description of the step (e.g. `"Read the app shell and routing entry points first"`).
+    </ResponseField>
+
+    <ResponseField name="targets" type="string[]" required>
+      File paths or directory paths to read for this step.
+    </ResponseField>
+
+    <ResponseField name="reason" type="string" required>
+      Why this step matters before writing the preview.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="constraints" type="string[]" required>
+  Rules the agent must follow while building the preview. Includes layout rules, component discovery requirements, and design-language constraints derived from the detected framework.
+</ResponseField>
+
+<ResponseField name="deliverable_spec" type="object" required>
+  The exact specification for the `/preview` page the agent should produce.
+
+  <Expandable title="properties">
+    <ResponseField name="goal" type="string" required>
+      One-sentence statement of the preview's purpose. Differs between `build_preview` and `update_preview` tasks.
+    </ResponseField>
+
+    <ResponseField name="layout" type="'bidirectional-scroll'" required>
+      Always `"bidirectional-scroll"`. The preview must support both vertical and horizontal scrolling.
+    </ResponseField>
+
+    <ResponseField name="allow_horizontal_rows" type="boolean" required>
+      Whether specimen rows may scroll horizontally. Always `true`.
+    </ResponseField>
+
+    <ResponseField name="preview_route" type="string" required>
+      The URL route the preview should be served at. Mirrors `project_facts.preview_route`.
+    </ResponseField>
+
+    <ResponseField name="preview_entry_file" type="string" required>
+      The file the agent must create or update. Mirrors `project_facts.preview_entry_file`.
+    </ResponseField>
+
+    <ResponseField name="sections" type="string[]" required>
+      Ordered list of section names the preview page should include (e.g. `Foundations`, `Colors`, `Typography`, `Actions`).
+    </ResponseField>
+
+    <ResponseField name="use_existing_components_first" type="boolean" required>
+      Always `true`. The agent must prefer real repo components over preview-only fabrications.
+    </ResponseField>
+
+    <ResponseField name="interaction_features" type="string[]" required>
+      Required interactive behaviors for the preview page (e.g. click-to-copy on color swatches).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="update_strategy" type="string[]" required>
+  Guidance on how to approach an incremental update. When `changedFiles` is provided, the first item names them explicitly.
+</ResponseField>
+
+<ResponseField name="warnings" type="string[]" required>
+  Actionable warnings about the repo state (e.g. unconfirmed framework, missing changed-files input). Always includes a reminder to add `.capy/` and the preview route to `.gitignore`.
+</ResponseField>
+
+<ResponseField name="instructions" type="string" required>
+  A single natural-language instruction string that synthesises the brief for the agent. Incorporates `task`, `userGoal`, the detected `preview_entry_file`, and component-discovery guidance.
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```json MCP tool call
+{
+  "name": "get_preview_brief",
+  "arguments": {
+    "task": "build_preview",
+    "userGoal": "Build a /preview page showing all our design tokens and components"
+  }
+}
+```
+
+```json MCP tool call — update pass
+{
+  "name": "get_preview_brief",
+  "arguments": {
+    "task": "update_preview",
+    "changedFiles": [
+      "src/components/Button.tsx",
+      "src/styles/tokens.css"
+    ],
+    "userGoal": "Reflect the updated Button variants in /preview"
+  }
+}
+```
+
+</CodeGroup>
+
+```typescript TypeScript equivalent
+import { buildPreviewBrief } from "capy-mcp";
+
+const brief = await buildPreviewBrief("/path/to/project", {
+  task: "build_preview",
+  userGoal: "Build a /preview page showing all our design tokens and components",
+});
+
+console.log(brief.projectFacts.previewEntryFile); // e.g. "src/app/preview/page.tsx"
+console.log(brief.inspectionPlan.length);          // number of ordered inspection steps
+console.log(brief.instructions);                   // full instruction string for the agent
+```

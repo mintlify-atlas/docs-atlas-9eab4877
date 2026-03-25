@@ -1,0 +1,178 @@
+---
+title: "buildDesignSystemArtifact() / writeDesignSystemArtifact()"
+description: "Build or build-and-persist a machine-readable design-system JSON artifact from a React or Next.js repo."
+---
+
+Capy exports two functions for producing a `DesignSystemArtifact`:
+
+- **`buildDesignSystemArtifact`** — scans the repo and returns the artifact in memory. Does **not** write anything to disk.
+- **`writeDesignSystemArtifact`** — does everything `buildDesignSystemArtifact` does, then writes the result to disk as JSON.
+
+Use `buildDesignSystemArtifact` when you want to inspect the artifact programmatically without touching the filesystem. Use `writeDesignSystemArtifact` when you need a durable `.capy/design-system.json` that agents can reference on subsequent runs.
+
+<Note>
+  `writeDesignSystemArtifact` creates parent directories automatically before writing. You do not need to create `.capy/` in advance.
+</Note>
+
+## Signatures
+
+```typescript
+import { buildDesignSystemArtifact, writeDesignSystemArtifact } from "capy-mcp";
+
+// Build only — no disk write
+buildDesignSystemArtifact(
+  projectRoot: string,
+  input?: DesignSystemBuildInput
+): Promise<DesignSystemArtifact>
+
+// Build and write to disk
+writeDesignSystemArtifact(
+  projectRoot: string,
+  input?: DesignSystemBuildInput
+): Promise<DesignSystemArtifact>
+```
+
+Both functions accept the same `input` object and return the same `DesignSystemArtifact`. The only difference is the side-effect.
+
+## Parameters
+
+<ParamField path="projectRoot" type="string" required>
+  Absolute path to the root of the repo to scan. All discovered paths in the returned artifact are relative to this directory.
+</ParamField>
+
+<ParamField path="input.artifactPath" type="string" default=".capy/design-system.json">
+  Where to write the artifact, relative to `projectRoot`. Only used by `writeDesignSystemArtifact`. Recorded in `artifact.artifactPath` on the returned object regardless of which function is called.
+</ParamField>
+
+<ParamField path="input.changedFiles" type="string[]">
+  Files changed since the previous artifact pass. Recorded in `artifact.changedFiles` for traceability. Does not limit the scan — the full repo is always scanned.
+</ParamField>
+
+<ParamField path="input.mode" type='"build" | "update"' default="build">
+  Whether this is the first artifact pass (`build`) or an incremental refresh (`update`). Recorded in `artifact.mode`.
+</ParamField>
+
+<ParamField path="input.userGoal" type="string">
+  Optional user request. Kept for traceability alongside the artifact.
+</ParamField>
+
+## Returns
+
+Both functions return `Promise<DesignSystemArtifact>`. See [TypeScript types](/api/types) for the full interface.
+
+<ResponseField name="artifact" type="object" required>
+  Metadata about when and how the artifact was generated.
+
+  <Expandable title="properties">
+    <ResponseField name="generatedAt" type="string" required>
+      ISO 8601 timestamp of artifact generation.
+    </ResponseField>
+    <ResponseField name="mode" type='"build" | "update"' required>
+      The mode passed to the function.
+    </ResponseField>
+    <ResponseField name="artifactPath" type="string" required>
+      Resolved artifact path (relative to `projectRoot`).
+    </ResponseField>
+    <ResponseField name="changedFiles" type="string[]" required>
+      Changed files recorded at generation time.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="repo" type="object" required>
+  Framework and routing facts detected from the repo.
+
+  <Expandable title="properties">
+    <ResponseField name="framework" type="FrameworkKind" required>Detected framework kind.</ResponseField>
+    <ResponseField name="routingStyle" type="RoutingStyle" required>Detected routing convention.</ResponseField>
+    <ResponseField name="previewRoute" type="string" required>Recommended preview URL path.</ResponseField>
+    <ResponseField name="previewEntryFile" type="string" required>Recommended preview entry file path.</ResponseField>
+    <ResponseField name="packageManager" type='"npm" | "pnpm" | "yarn" | "bun"' required>Detected package manager.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="scan" type="object" required>
+  Directories and files discovered during the repo scan.
+
+  <Expandable title="properties">
+    <ResponseField name="componentDirs" type="string[]" required>Scanned component directories.</ResponseField>
+    <ResponseField name="pageDirs" type="string[]" required>Scanned page/routing directories.</ResponseField>
+    <ResponseField name="styleFiles" type="string[]" required>Style files scanned for CSS variables.</ResponseField>
+    <ResponseField name="uiDirs" type="string[]" required>Scanned primitive UI directories.</ResponseField>
+    <ResponseField name="discoveredFamilies" type="string[]" required>Identified component family names (e.g. `shadcn/ui`, `radix-ui`).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="tokens" type="object" required>
+  Extracted CSS design tokens.
+
+  <Expandable title="properties">
+    <ResponseField name="cssVariables" type="CssVariableRecord[]" required>
+      All CSS custom properties extracted from `styleFiles`. Each record includes `name`, `value`, `category`, `file`, and `line`.
+    </ResponseField>
+    <ResponseField name="themeSourceFiles" type="string[]" required>Files used as CSS variable sources.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="components" type="object" required>
+  Inventoried component files.
+
+  <Expandable title="properties">
+    <ResponseField name="count" type="number" required>Total number of components discovered.</ResponseField>
+    <ResponseField name="items" type="ComponentRecord[]" required>
+      Individual component records. Each record includes `name`, `path`, `exports`, and `kind`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+```typescript Build only — inspect without writing
+import { buildDesignSystemArtifact } from "capy-mcp";
+
+const artifact = await buildDesignSystemArtifact("/absolute/path/to/my-app", {
+  mode: "build",
+});
+
+console.log(artifact.components.count);
+// e.g. 42
+
+console.log(artifact.tokens.cssVariables.length);
+// e.g. 87
+
+console.log(artifact.scan.discoveredFamilies);
+// e.g. ["shadcn/ui"]
+```
+
+```typescript Write artifact to disk
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+const artifact = await writeDesignSystemArtifact("/absolute/path/to/my-app", {
+  artifactPath: ".capy/design-system.json",
+  mode: "build",
+});
+
+// Artifact written to /absolute/path/to/my-app/.capy/design-system.json
+// The same object is returned for immediate use:
+console.log(artifact.artifact.artifactPath);
+// ".capy/design-system.json"
+```
+
+```typescript Incremental update pass
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+const artifact = await writeDesignSystemArtifact("/absolute/path/to/my-app", {
+  mode: "update",
+  changedFiles: [
+    "src/styles/globals.css",
+    "src/components/ui/Button.tsx",
+  ],
+  userGoal: "Refresh the design system after updating button styles",
+});
+
+console.log(artifact.artifact.mode);
+// "update"
+
+console.log(artifact.artifact.changedFiles);
+// ["src/styles/globals.css", "src/components/ui/Button.tsx"]
+```

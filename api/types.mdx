@@ -1,0 +1,380 @@
+---
+title: "TypeScript types"
+description: "All exported TypeScript types and interfaces from capy-mcp."
+---
+
+All types are exported from the top-level `capy-mcp` package entry point.
+
+```typescript
+import type {
+  FrameworkKind,
+  RoutingStyle,
+  FrameworkInfo,
+  ProjectFacts,
+  InspectionStep,
+  DeliverableSpec,
+  PreviewBrief,
+  DesignSystemBuildInput,
+  CssVariableRecord,
+  ComponentRecord,
+  DesignSystemArtifact,
+  PreviewStateSnapshot,
+  PreviewUpdateInput,
+  PreviewUpdateResult,
+} from "capy-mcp";
+```
+
+---
+
+## Framework types
+
+<AccordionGroup>
+  <Accordion title="FrameworkKind">
+    Union type identifying the React/Next.js variant detected in the repo.
+
+    ```typescript
+    export type FrameworkKind =
+      | "next-app-router"
+      | "next-pages-router"
+      | "react-router"
+      | "react-no-router"
+      | "unknown";
+    ```
+
+    | Value | Detected when |
+    |---|---|
+    | `"next-app-router"` | `next` dependency and `app/` or `src/app/` directory present |
+    | `"next-pages-router"` | `next` dependency and `pages/` or `src/pages/` directory present |
+    | `"react-router"` | `react` and `react-router-dom` both present |
+    | `"react-no-router"` | `react` present, `react-router-dom` absent |
+    | `"unknown"` | None of the above conditions match |
+  </Accordion>
+
+  <Accordion title="RoutingStyle">
+    Union type describing the routing convention in use.
+
+    ```typescript
+    export type RoutingStyle =
+      | "app-router"
+      | "pages-router"
+      | "react-router"
+      | "none"
+      | "unknown";
+    ```
+  </Accordion>
+
+  <Accordion title="FrameworkInfo">
+    Returned by [`detectFramework`](/api/library/detect-framework). Contains all framework detection results for a repo.
+
+    ```typescript
+    export interface FrameworkInfo {
+      kind: FrameworkKind;
+      label: string;
+      routingStyle: RoutingStyle;
+      previewRoute: string;
+      previewEntryFile: string;
+      packageManager: "npm" | "pnpm" | "yarn" | "bun";
+      needsConfirmation: boolean;
+      confirmationMessage?: string;
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `kind` | The detected `FrameworkKind` |
+    | `label` | Human-readable framework name (e.g. `"Next.js App Router"`) |
+    | `routingStyle` | The routing convention in use |
+    | `previewRoute` | URL path for the preview page (always `"/preview"`) |
+    | `previewEntryFile` | File path the agent should create (e.g. `"src/app/preview/page.tsx"`) |
+    | `packageManager` | Detected package manager, inferred from `package.json` |
+    | `needsConfirmation` | `true` for `react-no-router` and `unknown` |
+    | `confirmationMessage` | Confirmation prompt when `needsConfirmation` is `true` |
+  </Accordion>
+
+  <Accordion title="ProjectFacts">
+    Repo-level facts derived from framework detection and directory scanning. Used internally throughout Capy and exposed in `PreviewBrief.projectFacts`.
+
+    ```typescript
+    export interface ProjectFacts {
+      framework: FrameworkKind;
+      routingStyle: RoutingStyle;
+      previewRoute: string;
+      previewEntryFile: string;
+      packageManager: FrameworkInfo["packageManager"];
+      likelyComponentDirs: string[];
+      likelyStyleFiles: string[];
+      likelyPageDirs: string[];
+      likelyUiDirs: string[];
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `framework` | Detected `FrameworkKind` |
+    | `routingStyle` | Detected `RoutingStyle` |
+    | `previewRoute` | URL path for the preview page |
+    | `previewEntryFile` | File path the agent should create or update |
+    | `packageManager` | Detected package manager |
+    | `likelyComponentDirs` | Directories Capy believes contain React components |
+    | `likelyStyleFiles` | CSS/SCSS files likely to contain design tokens |
+    | `likelyPageDirs` | Routing entry-point directories |
+    | `likelyUiDirs` | Primitive UI directories (e.g. `ui/`, `primitives/`) |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Preview brief types
+
+<AccordionGroup>
+  <Accordion title="InspectionStep">
+    A single ordered step in the inspection plan returned inside `PreviewBrief`. Tells the agent what to read and why before writing any code.
+
+    ```typescript
+    export interface InspectionStep {
+      step: number;
+      action: string;
+      targets: string[];
+      reason: string;
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `step` | Step index (1-based) |
+    | `action` | Human-readable description of the step |
+    | `targets` | File paths or directory paths to read for this step |
+    | `reason` | Why this step matters before writing the preview |
+  </Accordion>
+
+  <Accordion title="DeliverableSpec">
+    The exact specification for the `/preview` page that the agent must implement. Embedded in `PreviewBrief.deliverableSpec`.
+
+    ```typescript
+    export interface DeliverableSpec {
+      goal: string;
+      layout: "bidirectional-scroll";
+      allowHorizontalRows: boolean;
+      previewRoute: string;
+      previewEntryFile: string;
+      sections: string[];
+      useExistingComponentsFirst: boolean;
+      interactionFeatures: string[];
+      layoutGuidelines: string[];
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `goal` | One-sentence statement of the preview's purpose. Differs between `build_preview` and `update_preview` tasks |
+    | `layout` | Always `"bidirectional-scroll"` |
+    | `allowHorizontalRows` | Always `true` — specimen rows may scroll horizontally |
+    | `previewRoute` | URL path for the preview page |
+    | `previewEntryFile` | File the agent must create or update |
+    | `sections` | Ordered section names (e.g. `Foundations`, `Colors`, `Typography`) |
+    | `useExistingComponentsFirst` | Always `true` — prefer real repo components over fabrications |
+    | `interactionFeatures` | Required interactive behaviors (e.g. click-to-copy on color swatches) |
+    | `layoutGuidelines` | Layout and spacing rules for the preview page |
+  </Accordion>
+
+  <Accordion title="PreviewBrief">
+    The primary output of [`buildPreviewBrief`](/api/library/build-preview-brief) and the `get_preview_brief` MCP tool. Contains everything an agent needs to build or update a `/preview` page.
+
+    ```typescript
+    export interface PreviewBrief {
+      projectFacts: ProjectFacts;
+      inspectionPlan: InspectionStep[];
+      constraints: string[];
+      deliverableSpec: DeliverableSpec;
+      updateStrategy: string[];
+      warnings: string[];
+      instructions: string;
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `projectFacts` | Detected repo facts (framework, routing, directories) |
+    | `inspectionPlan` | Ordered inspection steps the agent should follow before writing code |
+    | `constraints` | Rules the agent must follow while building the preview |
+    | `deliverableSpec` | Exact specification for the `/preview` page |
+    | `updateStrategy` | Guidance on scoping incremental updates |
+    | `warnings` | Actionable warnings about the repo state |
+    | `instructions` | Single natural-language instruction string synthesised for the agent |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Design system types
+
+<AccordionGroup>
+  <Accordion title="DesignSystemBuildInput">
+    Options accepted by [`buildDesignSystemArtifact`](/api/library/build-design-system-artifact) and [`writeDesignSystemArtifact`](/api/library/build-design-system-artifact).
+
+    ```typescript
+    export interface DesignSystemBuildInput {
+      artifactPath?: string;
+      changedFiles?: string[];
+      mode?: "build" | "update";
+      userGoal?: string;
+    }
+    ```
+
+    | Field | Default | Description |
+    |---|---|---|
+    | `artifactPath` | `".capy/design-system.json"` | Where to write the artifact, relative to `projectRoot` |
+    | `changedFiles` | `[]` | Files changed since the previous pass, for traceability |
+    | `mode` | `"build"` | Whether this is a first build or an incremental update |
+    | `userGoal` | — | Optional user request, kept for traceability |
+  </Accordion>
+
+  <Accordion title="CssVariableRecord">
+    A single CSS custom property extracted from a style file.
+
+    ```typescript
+    export interface CssVariableRecord {
+      name: string;
+      value: string;
+      category: "color" | "typography" | "layout" | "other";
+      file: string;
+      line: number;
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `name` | Variable name including the `--` prefix (e.g. `"--color-primary"`) |
+    | `value` | Resolved value as written in the source file |
+    | `category` | Auto-classified token category based on variable name patterns |
+    | `file` | Source file path (relative to `projectRoot`) |
+    | `line` | Line number of the declaration |
+  </Accordion>
+
+  <Accordion title="ComponentRecord">
+    A single component file discovered during the repo scan.
+
+    ```typescript
+    export interface ComponentRecord {
+      name: string;
+      path: string;
+      exports: string[];
+      kind: "primitive" | "component" | "feature" | "unknown";
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `name` | Primary export name (PascalCase), or the filename when no named export is found |
+    | `path` | File path relative to `projectRoot` |
+    | `exports` | All PascalCase named exports found in the file |
+    | `kind` | Classification based on directory path (`ui/` → `primitive`, `components/` → `component`, `features/` → `feature`) |
+  </Accordion>
+
+  <Accordion title="DesignSystemArtifact">
+    The complete output of [`buildDesignSystemArtifact`](/api/library/build-design-system-artifact). Written to disk by `writeDesignSystemArtifact` as `.capy/design-system.json`.
+
+    ```typescript
+    export interface DesignSystemArtifact {
+      artifact: {
+        generatedAt: string;
+        mode: "build" | "update";
+        artifactPath: string;
+        changedFiles: string[];
+      };
+      repo: {
+        framework: FrameworkKind;
+        routingStyle: RoutingStyle;
+        previewRoute: string;
+        previewEntryFile: string;
+        packageManager: FrameworkInfo["packageManager"];
+      };
+      scan: {
+        componentDirs: string[];
+        pageDirs: string[];
+        styleFiles: string[];
+        uiDirs: string[];
+        discoveredFamilies: string[];
+      };
+      tokens: {
+        cssVariables: CssVariableRecord[];
+        themeSourceFiles: string[];
+      };
+      components: {
+        count: number;
+        items: ComponentRecord[];
+      };
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Update types
+
+<AccordionGroup>
+  <Accordion title="PreviewStateSnapshot">
+    A point-in-time hash of all tracked source files in the repo. Written to `.capy/preview-state.json` and used by `runPreviewUpdate` to detect changes between runs.
+
+    ```typescript
+    export interface PreviewStateSnapshot {
+      generatedAt: string;
+      trackedFiles: Record<string, string>;
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `generatedAt` | ISO 8601 timestamp of when the snapshot was taken |
+    | `trackedFiles` | Map of relative file path to SHA-1 hash for every tracked source file |
+  </Accordion>
+
+  <Accordion title="PreviewUpdateInput">
+    Options accepted by [`runPreviewUpdate`](/api/library/run-preview-update).
+
+    ```typescript
+    export interface PreviewUpdateInput {
+      snapshotPath?: string;
+      designSystemPath?: string;
+      changedFiles?: string[];
+      userGoal?: string;
+    }
+    ```
+
+    | Field | Default | Description |
+    |---|---|---|
+    | `snapshotPath` | `".capy/preview-state.json"` | Path to the prior and new snapshot file, relative to `projectRoot` |
+    | `designSystemPath` | `".capy/design-system.json"` | Path to the design-system artifact to refresh, relative to `projectRoot` |
+    | `changedFiles` | — | Manual override; skips snapshot diffing when provided |
+    | `userGoal` | — | Optional user request, passed through to the preview brief |
+  </Accordion>
+
+  <Accordion title="PreviewUpdateResult">
+    The complete output of [`runPreviewUpdate`](/api/library/run-preview-update).
+
+    ```typescript
+    export interface PreviewUpdateResult {
+      snapshotPath: string;
+      designSystemPath: string;
+      changedFiles: string[];
+      baselineCreated: boolean;
+      usedManualChangedFiles: boolean;
+      previewBrief: PreviewBrief;
+      designSystem: DesignSystemArtifact;
+      warnings: string[];
+    }
+    ```
+
+    | Field | Description |
+    |---|---|
+    | `snapshotPath` | Resolved path of the snapshot file that was read and updated |
+    | `designSystemPath` | Resolved path of the design-system artifact that was refreshed |
+    | `changedFiles` | Sorted list of files that changed since the last snapshot |
+    | `baselineCreated` | `true` when no prior snapshot existed and Capy created a new baseline |
+    | `usedManualChangedFiles` | `true` when the caller supplied `changedFiles` and snapshot diffing was skipped |
+    | `previewBrief` | Full `PreviewBrief` scoped to the detected changes |
+    | `designSystem` | The refreshed `DesignSystemArtifact` written to `designSystemPath` |
+    | `warnings` | Actionable warnings about the run |
+  </Accordion>
+</AccordionGroup>

@@ -1,97 +1,69 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Capy"
+description: "Turn any React or Next.js repo into a living design system. Give your AI coding agent structured context so it writes visually consistent UI — no cloud, no inference costs, no API keys."
 ---
 
-## Setting up
-
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install and connect Capy to your AI agent in under five minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="How it works" icon="circle-info" href="/how-it-works">
+    Understand the repo inspection model and MCP tool contract.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="MCP Tools" icon="wrench" href="/api/get-preview-brief">
+    Reference for get_preview_brief, get_design_system, and update_preview.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Library API" icon="code" href="/api/library/build-preview-brief">
+    Use Capy programmatically from TypeScript or JavaScript.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What is Capy?
 
-Everything you need to create world-class documentation.
+AI coding agents write visually inconsistent UI. They invent hex values, ignore existing spacing scales, duplicate components that already exist, and use fonts that aren't in the project. This happens because agents have no structured knowledge of your design system before they write code.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+**Capy fixes that.**
 
-## Need inspiration?
+Capy is a locally-run MCP server that inspects your React or Next.js repository and returns a structured brief for any AI coding agent. The agent reads your actual design system — components, CSS variables, routing style, and file layout — before writing a single line of code.
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+Capy runs entirely on your machine. There are no cloud calls, no inference costs, and no API keys required.
+</Note>
+
+## What Capy exposes
+
+Three MCP tools the agent calls automatically:
+
+<CardGroup cols={3}>
+  <Card title="get_preview_brief" icon="map" href="/api/get-preview-brief">
+    Returns the repo map, inspection plan, constraints, and exact /preview spec before the agent writes code.
+  </Card>
+  <Card title="get_design_system" icon="palette" href="/api/get-design-system">
+    Builds and writes a stable `.capy/design-system.json` artifact the agent can load in future sessions.
+  </Card>
+  <Card title="update_preview" icon="arrows-rotate" href="/api/update-preview">
+    Diffs the repo against Capy's last snapshot and returns an incremental update brief. Works without git.
+  </Card>
+</CardGroup>
+
+## Works with your existing agent
+
+<CardGroup cols={3}>
+  <Card title="MCP Server" icon="server" href="/installation/mcp-server">
+    Works with any MCP-compatible agent: Cursor, Windsurf, Claude Code, and more.
+  </Card>
+  <Card title="OpenCode Plugin" icon="plug" href="/installation/opencode-plugin">
+    Native integration via the opencode-capy plugin package.
+  </Card>
+  <Card title="Claude Code Skills" icon="brain" href="/installation/claude-code-plugin">
+    Drop-in skill pack for Claude Code with zero configuration.
+  </Card>
+</CardGroup>
+
+## Key capabilities
+
+- **Framework detection** — Automatically identifies Next.js App Router, Pages Router, React Router, and bare React
+- **Design system artifact** — Writes `.capy/design-system.json` with CSS variables, component inventory, and preview guidance
+- **Incremental snapshot diffs** — Tracks UI file changes without requiring git history
+- **Library exports** — Use `buildPreviewBrief`, `detectFramework`, and more directly from TypeScript
+- **Zero inference cost** — Static file analysis only; no AI in the Capy pipeline itself

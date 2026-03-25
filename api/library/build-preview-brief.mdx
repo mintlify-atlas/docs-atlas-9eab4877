@@ -1,0 +1,114 @@
+---
+title: "buildPreviewBrief()"
+description: "Inspects the repo and returns a structured PreviewBrief that guides an AI agent through building or updating a /preview page."
+---
+
+`buildPreviewBrief` is the core function the Capy MCP server calls internally when an agent invokes `get_preview_brief`. Call it directly when you want the same structured brief from Node.js code without going through the MCP transport.
+
+<Note>
+  This is the same function the MCP server calls under the hood. Using it directly gives you the full `PreviewBrief` object with no transport overhead.
+</Note>
+
+## Signature
+
+```typescript
+import { buildPreviewBrief } from "capy-mcp";
+
+buildPreviewBrief(
+  projectRoot: string,
+  options: {
+    task?: "build_preview" | "update_preview";
+    changedFiles?: string[];
+    userGoal?: string;
+  }
+): Promise<PreviewBrief>
+```
+
+## Parameters
+
+<ParamField path="projectRoot" type="string" required>
+  Absolute path to the root of the repo to inspect. Capy resolves all relative file paths against this directory.
+</ParamField>
+
+<ParamField path="options.task" type='"build_preview" | "update_preview"' default="build_preview">
+  Whether the agent is creating `/preview` from scratch (`build_preview`) or updating an existing one incrementally (`update_preview`). Controls the `goal` text in `deliverableSpec` and the `instructions` string.
+</ParamField>
+
+<ParamField path="options.changedFiles" type="string[]">
+  Files changed since the previous preview pass, relative to `projectRoot`. When provided, the first item of `updateStrategy` names them explicitly. When omitted, the `warnings` array includes a notice to inspect git diff instead.
+</ParamField>
+
+<ParamField path="options.userGoal" type="string">
+  The user's original request. Capy injects it into the returned `instructions` string to keep the agent aligned with the task goal.
+</ParamField>
+
+## Returns
+
+Returns `Promise<PreviewBrief>`. See [TypeScript types](/api/types) for the full `PreviewBrief` interface.
+
+<ResponseField name="projectFacts" type="ProjectFacts" required>
+  Detected facts about the repo: framework kind, routing style, preview entry file path, package manager, and directory layout.
+</ResponseField>
+
+<ResponseField name="inspectionPlan" type="InspectionStep[]" required>
+  Ordered steps the agent should follow before writing code. Each step names the action, target files or directories, and a reason.
+</ResponseField>
+
+<ResponseField name="constraints" type="string[]" required>
+  Rules the agent must follow while building the preview. Derived from the detected framework; includes layout, component discovery, and design-language constraints.
+</ResponseField>
+
+<ResponseField name="deliverableSpec" type="DeliverableSpec" required>
+  Exact specification for the `/preview` page: layout, sections, interaction features, and layout guidelines.
+</ResponseField>
+
+<ResponseField name="updateStrategy" type="string[]" required>
+  Guidance on scoping incremental updates. When `changedFiles` is provided the first item lists them explicitly.
+</ResponseField>
+
+<ResponseField name="warnings" type="string[]" required>
+  Actionable warnings about the repo state. Always includes a `.gitignore` reminder for `.capy/` and the preview route.
+</ResponseField>
+
+<ResponseField name="instructions" type="string" required>
+  Single natural-language instruction string synthesised from `task`, `userGoal`, the detected `previewEntryFile`, and component-discovery guidance.
+</ResponseField>
+
+## Examples
+
+```typescript Build preview from scratch
+import { buildPreviewBrief } from "capy-mcp";
+
+const brief = await buildPreviewBrief("/absolute/path/to/my-app", {
+  task: "build_preview",
+  userGoal: "Build a /preview page showing all our design tokens and components",
+});
+
+console.log(brief.projectFacts.previewEntryFile);
+// e.g. "src/app/preview/page.tsx"
+
+console.log(brief.inspectionPlan.length);
+// 5 — ordered inspection steps
+
+console.log(brief.instructions);
+// Full instruction string for the agent
+```
+
+```typescript Incremental update pass
+import { buildPreviewBrief } from "capy-mcp";
+
+const brief = await buildPreviewBrief("/absolute/path/to/my-app", {
+  task: "update_preview",
+  changedFiles: [
+    "src/components/Button.tsx",
+    "src/styles/tokens.css",
+  ],
+  userGoal: "Reflect the updated Button variants in /preview",
+});
+
+console.log(brief.updateStrategy[0]);
+// "Prioritize these changed files: src/components/Button.tsx, src/styles/tokens.css"
+
+console.log(brief.warnings);
+// Includes .gitignore reminder and any framework confirmation messages
+```

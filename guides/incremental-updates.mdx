@@ -1,0 +1,204 @@
+---
+title: "Incremental preview updates"
+description: "How update_preview detects changed files without git and returns a targeted brief for refreshing /preview."
+---
+
+When your UI code changes and you need to refresh `/preview`, Capy's `update_preview` tool gives your agent a focused brief — listing exactly which files changed since the last run and which sections of `/preview` need attention. This works even in repos with no git history.
+
+<Note>
+  Capy's snapshot mechanism is git-free by design. It computes SHA-1 hashes of all tracked source files and compares them against the last stored snapshot. No git commands are run, no git history is required.
+</Note>
+
+---
+
+## How the snapshot mechanism works
+
+Capy stores a file-hash snapshot at `.capy/preview-state.json` after every `update_preview` run. The snapshot records the SHA-1 hash of every `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss`, `.sass`, `.less`, `.vue`, and `.svelte` file in the project (excluding `node_modules`, `.next`, `dist`, `build`, `coverage`, `.git`, and `.capy`).
+
+A typical snapshot looks like this:
+
+```json
+{
+  "generatedAt": "2025-09-15T14:32:00.000Z",
+  "trackedFiles": {
+    "src/app/globals.css": "a3f2c1d...",
+    "src/components/Button.tsx": "7e89b4f...",
+    "src/components/Card.tsx": "2c4a1e8...",
+    "src/ui/Input.tsx": "9d0f3b2..."
+  }
+}
+```
+
+On each `update_preview` call, Capy:
+
+1. Builds a fresh snapshot of all current file hashes
+2. Reads the previous snapshot from `.capy/preview-state.json`
+3. Compares the two snapshots — a file is considered changed if its hash differs, it is new, or it has been deleted
+4. Returns the list of changed files in `changed_files`
+5. Writes the new snapshot to `.capy/preview-state.json`
+
+---
+
+## First run vs. subsequent runs
+
+| Scenario | `baseline_created` | `changed_files` | What happens |
+|----------|-------------------|-----------------|-------------|
+| No prior snapshot exists | `true` | `[]` (empty) | Capy creates a baseline snapshot. The agent cannot infer incremental changes on this run. |
+| Prior snapshot exists | `false` | All files that changed, were added, or were deleted | Capy diffs the snapshots and returns the precise change list. |
+| `changedFiles` passed manually | `false` | The caller-provided list (deduplicated and sorted) | Capy skips the snapshot diff and uses the manual list. A fresh snapshot is still saved. |
+
+When `baseline_created` is `true`, Capy adds this warning to the result:
+
+```
+"No prior preview-state snapshot was found. Capy created a baseline snapshot,
+so this run cannot infer incremental changes automatically."
+```
+
+On this first run, the agent should do a full review of the preview page rather than a targeted refresh.
+
+---
+
+## Step-by-step workflow
+
+<Steps>
+  <Step title="User makes UI changes">
+    The developer edits components, styles, or page files. No manual tracking is needed — Capy detects changes automatically on the next `update_preview` call.
+  </Step>
+
+  <Step title="Agent calls update_preview">
+    ```typescript
+    import { runPreviewUpdate } from "capy-mcp";
+
+    const result = await runPreviewUpdate("/path/to/project", {
+      userGoal: "Refresh the preview after updating Button styles",
+    });
+    ```
+
+    Via MCP tool call:
+
+    ```json
+    {
+      "tool": "update_preview",
+      "input": {
+        "userGoal": "Refresh the preview after updating Button styles"
+      }
+    }
+    ```
+
+    Capy runs the snapshot diff, refreshes `.capy/design-system.json`, writes the new snapshot, and returns the update result.
+  </Step>
+
+  <Step title="Agent reads the result">
+    The `PreviewUpdateResult` contains everything the agent needs:
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `snapshotPath` | `string` | Path where the new snapshot was written (default `.capy/preview-state.json`) |
+    | `designSystemPath` | `string` | Path where the refreshed artifact was written (default `.capy/design-system.json`) |
+    | `changedFiles` | `string[]` | Files that changed since the last snapshot (empty on first run) |
+    | `baselineCreated` | `boolean` | `true` if no prior snapshot existed and a baseline was just created |
+    | `usedManualChangedFiles` | `boolean` | `true` if the caller passed `changedFiles` explicitly instead of using snapshot diff |
+    | `previewBrief` | `PreviewBrief` | A full update-mode brief — same structure as `get_preview_brief` but with `task: "update_preview"` |
+    | `designSystem` | `DesignSystemArtifact` | The refreshed design-system artifact |
+    | `warnings` | `string[]` | Any issues or notices from this run |
+
+    The `previewBrief.updateStrategy` field lists the rules the agent should follow when applying changes:
+
+    - Prioritize the changed files listed in `changed_files`
+    - Inspect changed files first and revise only affected preview sections where possible
+    - If a changed file affects shared foundations (e.g. `globals.css`), update every preview section that depends on those foundations
+    - Do not rebuild the entire preview page unless the current structure is no longer representative of the app
+  </Step>
+
+  <Step title="Agent refreshes the affected sections">
+    Using the `changed_files` list, the agent identifies which sections of `/preview` are affected and updates only those sections. For example, if `changed_files` contains `src/components/Button.tsx`, only the Actions section needs to be refreshed.
+
+    The `previewBrief.deliverableSpec.goal` for an update run reads:
+
+    ```
+    "Update the existing /preview surface incrementally based on the files or areas that changed."
+    ```
+  </Step>
+</Steps>
+
+---
+
+## The changedFiles override
+
+You can skip the snapshot diff entirely by passing `changedFiles` manually. This is useful when you already know which files changed (for example, from your own watch process or CI diff):
+
+```typescript
+import { runPreviewUpdate } from "capy-mcp";
+
+const result = await runPreviewUpdate("/path/to/project", {
+  changedFiles: [
+    "src/components/Button.tsx",
+    "src/styles/theme.css",
+  ],
+  userGoal: "Refresh preview after Button and theme changes",
+});
+
+console.log(result.usedManualChangedFiles); // true
+console.log(result.changedFiles); // deduplicated and sorted
+```
+
+When `changedFiles` is provided:
+
+- `usedManualChangedFiles` is set to `true` in the result
+- The `previewBrief.updateStrategy` prepends: `"Prioritize these changed files: <list>"`
+- A fresh snapshot is still computed and saved (so future automatic diffs work correctly)
+- Capy adds this warning: `"Using caller-provided changedFiles instead of auto-detected snapshot diffs."`
+
+<Warning>
+  If you pass an empty array `[]` for `changedFiles`, it is treated as an explicit manual override with no changes. Capy will not fall back to snapshot diffing — the agent will receive an empty `changed_files` list and may not know what to refresh.
+</Warning>
+
+---
+
+## Full TypeScript example
+
+```typescript
+import { runPreviewUpdate } from "capy-mcp";
+
+async function refreshPreview(projectRoot: string) {
+  const result = await runPreviewUpdate(projectRoot);
+
+  if (result.baselineCreated) {
+    console.log("First run — baseline snapshot created.");
+    console.log("No incremental diff available. Agent should do a full review.");
+    return;
+  }
+
+  if (result.changedFiles.length === 0) {
+    console.log("No files changed since last run.");
+    return;
+  }
+
+  console.log("Changed files:", result.changedFiles);
+  console.log("Snapshot saved to:", result.snapshotPath);
+  console.log("Design system refreshed at:", result.designSystemPath);
+
+  if (result.warnings.length > 0) {
+    console.warn("Warnings:", result.warnings);
+  }
+
+  // result.previewBrief has the full update-mode brief
+  // result.designSystem has the refreshed artifact
+  // Pass both to your agent to apply targeted section updates
+}
+```
+
+---
+
+## Snapshot file location
+
+By default, the snapshot is written to `.capy/preview-state.json`. You can override this:
+
+```typescript
+const result = await runPreviewUpdate(projectRoot, {
+  snapshotPath: ".capy/my-custom-snapshot.json",
+  designSystemPath: ".capy/my-custom-design-system.json",
+});
+```
+
+Both paths are relative to `projectRoot`. Add the entire `.capy/` directory to `.gitignore` so these files are never committed.

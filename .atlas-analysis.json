@@ -1,0 +1,101 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Capy",
+  "projectDescription": "An MCP server and plugin toolkit that inspects React/Next.js repos and gives AI coding agents structured design-system context so they write visually consistent UI.",
+  "theme": "willow",
+  "primaryColor": "#fcfcfc",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "how-it-works"
+            ]
+          },
+          {
+            "group": "Installation",
+            "pages": [
+              "installation/mcp-server",
+              "installation/opencode-plugin",
+              "installation/claude-code-plugin"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/build-preview",
+              "guides/design-system-artifact",
+              "guides/incremental-updates",
+              "guides/framework-detection"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/overview",
+              "configuration/artifact-paths"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "MCP Tools",
+            "pages": [
+              "api/get-preview-brief",
+              "api/get-design-system",
+              "api/update-preview"
+            ]
+          },
+          {
+            "group": "Library API",
+            "pages": [
+              "api/library/build-preview-brief",
+              "api/library/build-design-system-artifact",
+              "api/library/detect-framework",
+              "api/library/run-preview-update"
+            ]
+          },
+          {
+            "group": "Types",
+            "pages": [
+              "api/types"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "MCP server exposing three tools: get_preview_brief, get_design_system, and update_preview",
+    "Framework detection for Next.js App Router, Pages Router, React Router, and bare React",
+    "Structured design-system JSON artifact written to .capy/design-system.json",
+    "Incremental snapshot-based diff of UI files without requiring git history",
+    "OpenCode plugin (opencode-capy) and Claude Code skill pack for zero-config agent integration",
+    "Fully local — no cloud, no inference cost, no API keys required",
+    "Library exports for programmatic use in addition to CLI/MCP usage"
+  ],
+  "publicApiSurface": [
+    "buildPreviewBrief(projectRoot, options)",
+    "buildDesignSystemArtifact(projectRoot, options)",
+    "writeDesignSystemArtifact(projectRoot, options)",
+    "detectFramework(projectRoot)",
+    "buildPreviewStateSnapshot(projectRoot)",
+    "runPreviewUpdate(projectRoot, options)",
+    "writePreviewStateSnapshot(projectRoot, snapshotPath, snapshot)",
+    "MCP tool: get_preview_brief",
+    "MCP tool: get_design_system",
+    "MCP tool: update_preview",
+    "OpenCode plugin: CapyPlugin",
+    "CLI: npx capy-mcp"
+  ]
+}

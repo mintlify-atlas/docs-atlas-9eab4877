@@ -1,0 +1,238 @@
+---
+title: "Configuration overview"
+description: "How Capy is configured: the CLI argument, per-tool input parameters, and the .capy/ artifact directory Capy creates at runtime."
+---
+
+Capy has no config file. All behavior is shaped by two things: the CLI argument that sets the project root, and the input parameters you pass when calling each MCP tool. Capy is stateless between calls except for the `.capy/` artifacts it writes to disk.
+
+---
+
+## Runtime: starting the server
+
+Capy runs as a local stdio MCP server. The only CLI argument it accepts is an optional project root path:
+
+```bash
+npx capy-mcp [project-root]
+```
+
+If you omit the argument, Capy defaults to `process.cwd()` — the current working directory at the time the process starts.
+
+```bash
+# Use the current directory
+npx capy-mcp
+
+# Use an explicit project root
+npx capy-mcp /path/to/my-app
+```
+
+The project root is locked in when the server starts. Every tool call uses that root as the base for all relative paths.
+
+<Note>
+  **Node.js requirement:** `capy-mcp` requires Node.js 18 or later. Earlier versions are not supported.
+</Note>
+
+### MCP client config
+
+In your MCP client's config file (e.g. Claude Code, Cursor, Windsurf), point the server at `npx capy-mcp` and optionally pass the project root as an argument:
+
+```json
+{
+  "mcpServers": {
+    "capy": {
+      "command": "npx",
+      "args": ["-y", "capy-mcp", "/path/to/my-app"]
+    }
+  }
+}
+```
+
+Omit the path argument if you want Capy to use the working directory from which the MCP client launches the process.
+
+---
+
+## Tool input parameters
+
+Each Capy tool accepts a small set of input parameters. All parameters are optional or have defaults derived directly from the source code.
+
+### `get_preview_brief`
+
+Call this first for any UI preview, design-system, component-catalog, or style-audit task. It returns the repo map, inspection plan, constraints, and the `/preview` spec the agent should follow before writing code.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `task` | `"build_preview"` \| `"update_preview"` | `"build_preview"` | Whether the agent is creating `/preview` from scratch or updating an existing one. |
+| `changedFiles` | `string[]` | — | Files changed since the previous preview pass, when known. Biases the returned inspection plan toward those files. |
+| `userGoal` | `string` | — | The user's original request, so the returned instructions stay aligned with the task. |
+
+**Example — building a preview from scratch:**
+
+```json
+{
+  "tool": "get_preview_brief",
+  "input": {
+    "task": "build_preview",
+    "userGoal": "Build a full design-system preview page"
+  }
+}
+```
+
+**Example — targeted update:**
+
+```json
+{
+  "tool": "get_preview_brief",
+  "input": {
+    "task": "update_preview",
+    "changedFiles": ["src/components/Button.tsx", "src/styles/theme.css"],
+    "userGoal": "Refresh the preview after Button restyling"
+  }
+}
+```
+
+---
+
+### `get_design_system`
+
+Builds and writes a stable machine-readable design-system artifact. Use this when the agent needs a durable JSON source of truth for future UI work.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `artifactPath` | `string` | `".capy/design-system.json"` | Where to write the design-system JSON artifact, relative to the project root. |
+| `mode` | `"build"` \| `"update"` | `"build"` | Whether this is the first artifact pass (`build`) or an incremental refresh (`update`). |
+| `changedFiles` | `string[]` | — | Files changed since the previous pass, when known. |
+| `userGoal` | `string` | — | Optional user request to keep the artifact guidance aligned with the task. |
+
+**Example — initial build:**
+
+```json
+{
+  "tool": "get_design_system",
+  "input": {
+    "mode": "build"
+  }
+}
+```
+
+**Example — incremental refresh to a custom path:**
+
+```json
+{
+  "tool": "get_design_system",
+  "input": {
+    "artifactPath": "shared/capy/design-system.json",
+    "mode": "update",
+    "changedFiles": ["src/styles/theme.css"]
+  }
+}
+```
+
+---
+
+### `update_preview`
+
+Diffs the current repo against Capy's last snapshot, refreshes the design-system artifact, and returns an incremental `/preview` update brief. Works even when the repo has no git history.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `snapshotPath` | `string` | `".capy/preview-state.json"` | Where Capy stores the previous file-hash snapshot, relative to the project root. |
+| `designSystemPath` | `string` | `".capy/design-system.json"` | Where to refresh the machine-readable design-system artifact. |
+| `changedFiles` | `string[]` | — | Optional manual override for the changed-files list. If omitted, Capy diffs against its last snapshot automatically. |
+| `userGoal` | `string` | — | Optional user request to keep the update brief aligned with the task. |
+
+**Example — automatic diff:**
+
+```json
+{
+  "tool": "update_preview",
+  "input": {
+    "userGoal": "Refresh the preview after today's changes"
+  }
+}
+```
+
+**Example — manual changed-files override:**
+
+```json
+{
+  "tool": "update_preview",
+  "input": {
+    "changedFiles": ["src/components/Card.tsx"],
+    "userGoal": "Update preview after Card component refactor"
+  }
+}
+```
+
+---
+
+## The `.capy/` directory
+
+Capy writes two artifacts to the project's `.capy/` directory. No other files are created during normal operation.
+
+<AccordionGroup>
+  <Accordion title=".capy/design-system.json — the design system artifact">
+    Written by `get_design_system` and refreshed on every `update_preview` call. Contains:
+
+    - **`artifact`** — generation timestamp, mode (`build` or `update`), artifact path, and the list of changed files passed in
+    - **`repo`** — detected framework (`next-app-router`, `next-pages-router`, `react-router`, `react-no-router`, `unknown`), routing style, preview route, preview entry file, and package manager
+    - **`scan`** — directories Capy identified as containing components, pages, styles, and UI primitives; plus discovered component family names
+    - **`tokens`** — all CSS custom properties extracted from the repo's style files, each with name, value, inferred category (`color`, `typography`, `layout`, `other`), source file, and line number
+    - **`components`** — count and inventory of every component file found, with exports and inferred kind (`primitive`, `component`, `feature`, `unknown`)
+
+    Default path: `.capy/design-system.json` (relative to the project root)
+
+    See [Design system artifact](/guides/design-system-artifact) for the full schema.
+  </Accordion>
+
+  <Accordion title=".capy/preview-state.json — the file-hash snapshot">
+    Written by `update_preview` after every run. Contains a `generatedAt` timestamp and a flat record of relative file paths mapped to their SHA-1 hashes.
+
+    ```json
+    {
+      "generatedAt": "2025-09-15T14:32:00.000Z",
+      "trackedFiles": {
+        "src/app/globals.css": "a3f2c1d...",
+        "src/components/Button.tsx": "7e89b4f..."
+      }
+    }
+    ```
+
+    Capy tracks `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss`, `.sass`, `.less`, `.vue`, and `.svelte` files. It ignores `node_modules`, `.next`, `dist`, `build`, `coverage`, `.git`, and `.capy` itself.
+
+    On the next `update_preview` call, Capy computes fresh hashes, compares them against this snapshot, and reports any files that were added, changed, or deleted.
+
+    Default path: `.capy/preview-state.json` (relative to the project root)
+
+    See [Incremental preview updates](/guides/incremental-updates) for the full snapshot mechanism.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## `.gitignore` considerations
+
+The `.capy/` directory holds local agent artifacts. Whether you commit them depends on your workflow:
+
+**Add to `.gitignore` (recommended for most teams)**
+
+```text
+# Capy artifacts
+.capy/
+```
+
+This keeps the generated JSON out of version control. Every developer and CI environment regenerates the artifacts fresh by calling the tools.
+
+Pros: clean git history, no merge conflicts on generated files.
+
+Cons: agents in new checkouts have no existing baseline — the first `update_preview` call creates a new snapshot and cannot infer incremental changes until the second call.
+
+**Commit `.capy/` to the repository**
+
+Some teams commit the design-system artifact so AI agents in code review or CI have an accurate baseline without running a full scan first.
+
+Pros: agents have context immediately, incremental diffs work from the first call in any checkout.
+
+Cons: the artifact must be kept up to date manually or via a CI step, and diffs will appear in every PR that touches the design system.
+
+<Tip>
+  In a monorepo where each package runs its own Capy instance, add `.capy/` to the root `.gitignore` and ensure each package's build step regenerates its own artifact. See [Artifact paths](/configuration/artifact-paths) for how to customize the path per package.
+</Tip>

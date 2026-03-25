@@ -1,0 +1,247 @@
+---
+title: "Building a preview page"
+description: "End-to-end guide for creating a /preview route using Capy's MCP tools and the inspection brief."
+---
+
+Capy does not generate the preview page itself. It inspects your repo, maps the likely component and style structure, and returns a strict brief for your AI agent to follow. This guide walks through the full flow: from calling `get_preview_brief` to building the preview file and persisting the design-system artifact.
+
+<Note>
+  The `/capy:preview` Claude Code skill automates every step below. Run `/capy:preview` in Claude Code to trigger the full workflow without manually orchestrating tool calls.
+</Note>
+
+## Overview
+
+The workflow has three phases:
+
+1. **Brief** — call `get_preview_brief` to get the repo map, inspection plan, constraints, and exact spec
+2. **Inspect** — read every file listed in the `inspection_plan` before writing a single line of code
+3. **Build** — create the preview file at `deliverable_spec.preview_entry_file`, then call `get_design_system` to persist the artifact
+
+---
+
+## Step-by-step workflow
+
+<Steps>
+  <Step title="Call get_preview_brief">
+    This is the mandatory first call for any preview task. Never skip it — the brief contains the exact file paths, sections, and constraints your agent must follow.
+
+    ```typescript
+    import { buildPreviewBrief } from "capy-mcp";
+
+    const brief = await buildPreviewBrief("/path/to/project", {
+      task: "build_preview",
+      userGoal: "Create a component catalog for the design team",
+    });
+    ```
+
+    Via MCP tool call:
+
+    ```json
+    {
+      "tool": "get_preview_brief",
+      "input": {
+        "task": "build_preview",
+        "userGoal": "Create a component catalog for the design team"
+      }
+    }
+    ```
+
+    The response contains `project_facts`, `inspection_plan`, `constraints`, `deliverable_spec`, `update_strategy`, `warnings`, and `instructions`.
+  </Step>
+
+  <Step title="Read the inspection plan">
+    The brief returns an `inspection_plan` — a prioritized list of files and directories your agent must read before writing code. Each step has a `step` number, `action`, `targets`, and `reason`.
+
+    The plan always follows this five-step order:
+
+    | Step | Action | Why |
+    |------|--------|-----|
+    | 1 | Read app shell and routing entry points | Understand project structure and baseline visual language |
+    | 2 | Read global styles and theme sources | Extract colors, spacing, typography, layout rules |
+    | 3 | Traverse discovered component directories | Read the actual components Capy found — real files, not guesses |
+    | 4 | Inspect UI directories for anything the scan missed | Catch non-standard component patterns |
+    | 5 | Implement or update the preview route | Build the preview page at the specified entry file |
+
+    Execute every step in order. Do not skip steps 1–4 and jump straight to building.
+  </Step>
+
+  <Step title="Understand the deliverable spec">
+    The `deliverable_spec` tells your agent exactly what to build:
+
+    ```json
+    {
+      "goal": "Create a local /preview route that helps humans and agents inspect the app's real UI system quickly.",
+      "layout": "bidirectional-scroll",
+      "allow_horizontal_rows": true,
+      "preview_route": "/preview",
+      "preview_entry_file": "src/app/preview/page.tsx",
+      "sections": [
+        "Foundations",
+        "Colors",
+        "Icons",
+        "Typography",
+        "Spacing",
+        "Inputs",
+        "Actions",
+        "Navigation",
+        "Data Display",
+        "Feedback",
+        "Overlays",
+        "Components",
+        "Feature or Page Sections"
+      ],
+      "use_existing_components_first": true,
+      "interaction_features": [
+        "Allow both vertical and horizontal scrolling when the preview surface benefits from a canvas-like layout.",
+        "Display icons used in the app in a dedicated section whenever they can be discovered from the repo.",
+        "Render color swatches in a consistent format with 6-character hex labels.",
+        "Use a pointer cursor and click-to-copy behavior for color hex values."
+      ]
+    }
+    ```
+
+    Key fields:
+
+    - **`layout: "bidirectional-scroll"`** — the page must support both vertical and horizontal scrolling. Use horizontal rows only when they aid scanning.
+    - **`sections`** — implement all 13 sections in the order listed. If a section has no matching components in the repo, label it as absent rather than fabricating content.
+    - **`use_existing_components_first`** — always reuse actual repo components before creating preview-only wrappers.
+    - **`preview_entry_file`** — the exact path where the preview file must be written. This is resolved by framework detection (see [Framework detection](/guides/framework-detection)).
+  </Step>
+
+  <Step title="Follow the constraints">
+    The brief includes a `constraints` array that governs what your agent may and may not do. These are enforced rules, not suggestions.
+
+    Core constraints from `brief.ts`:
+
+    - Do not invent colors, spacing, typography, or component APIs before inspecting the repo files listed in `inspection_plan`
+    - Traverse all component directories found by Capy — every file with a PascalCase export is a component candidate
+    - When you only find hooks, providers, or usage patterns, trace one real usage example and mirror that flow in `/preview` instead of inventing a fake component
+    - If a component family is not present in the repo, label it as absent rather than fabricating a preview-only substitute
+    - Include an icon inventory when the repo exposes app icons clearly enough to catalogue them
+    - Show colors in a uniform swatch format with normalized 6-character hex labels and click-to-copy affordance
+    - The preview page must feel clean and spacious — use generous padding, wide margins, and clear visual hierarchy
+    - Separate each section with at least 4rem of vertical whitespace
+    - Use the project's own design language for the preview page styling
+
+    <Warning>
+      When the framework is inconclusive (`react-no-router` or `unknown`), Capy adds a confirmation message to both the `constraints` and `warnings` arrays instructing the agent to confirm the router setup before building. Always check both arrays before writing any files.
+    </Warning>
+  </Step>
+
+  <Step title="Build the preview file">
+    Write the preview page to `deliverable_spec.preview_entry_file`. The file path is determined by framework detection — for example, `src/app/preview/page.tsx` for Next.js App Router.
+
+    Layout guidelines the agent must follow:
+
+    - Use at least 4rem (64px) vertical gap between major sections
+    - Each section needs a clear heading with a subtle horizontal rule or divider
+    - Limit content width to max-width 900–1000px
+    - Group related specimens with clear visual separation (cards, bordered containers, or background shading)
+    - Wrap specimens in well-padded containers with subtle borders or background contrast — never render raw components floating in open space
+    - Color swatches must be at least 64×64px with clear labels below
+    - Typography specimens must show font name, weight, and size metadata alongside the rendered text
+    - Add a sticky sidebar or top navigation for quick section jumping on large pages
+  </Step>
+
+  <Step title="Persist the design-system artifact">
+    After the preview page is built, call `get_design_system` to write `.capy/design-system.json`. This persists the component inventory, CSS variables, and repo facts for future agent sessions.
+
+    ```typescript
+    import { writeDesignSystemArtifact } from "capy-mcp";
+
+    const artifact = await writeDesignSystemArtifact("/path/to/project", {
+      mode: "build",
+      userGoal: "Persist design system after preview build",
+    });
+    ```
+
+    Via MCP tool call:
+
+    ```json
+    {
+      "tool": "get_design_system",
+      "input": {
+        "mode": "build",
+        "userGoal": "Persist design system after preview build"
+      }
+    }
+    ```
+
+    The artifact is written to `.capy/design-system.json` by default. See [Design system artifact](/guides/design-system-artifact) for the full file structure.
+  </Step>
+
+  <Step title="Add generated files to .gitignore">
+    Capy adds this reminder as both a warning and a constraint in every brief. The `.capy/` folder and the created preview route files must not be committed to the repository.
+
+    Add these lines to your `.gitignore`:
+
+    ```text
+    # Capy artifacts
+    .capy/
+
+    # Preview route (adjust path to match your framework)
+    src/app/preview/
+    ```
+
+    The exact preview path varies by framework — use the `preview_entry_file` value from the brief.
+  </Step>
+</Steps>
+
+---
+
+## Programmatic usage
+
+You can call Capy's library functions directly without the MCP server:
+
+```typescript
+import { buildPreviewBrief } from "capy-mcp";
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+async function buildPreview(projectRoot: string) {
+  // Step 1: Get the brief
+  const brief = await buildPreviewBrief(projectRoot, {
+    task: "build_preview",
+    userGoal: "Build a component catalog",
+  });
+
+  console.log("Framework:", brief.projectFacts.framework);
+  console.log("Preview file:", brief.projectFacts.previewEntryFile);
+  console.log("Inspection steps:", brief.inspectionPlan.length);
+  console.log("Constraints:", brief.constraints.length);
+  console.log("Warnings:", brief.warnings);
+
+  // Step 2: (agent reads files listed in brief.inspectionPlan)
+
+  // Step 3: After building the preview file, persist the design system
+  const artifact = await writeDesignSystemArtifact(projectRoot, {
+    mode: "build",
+  });
+
+  console.log("Components found:", artifact.components.count);
+  console.log("CSS variables found:", artifact.tokens.cssVariables.length);
+  console.log("Artifact written to:", artifact.artifact.artifactPath);
+}
+```
+
+---
+
+## Using the Claude Code skill
+
+The `/capy:preview` skill automates the full workflow above. When you run it in Claude Code, the skill:
+
+1. Calls `mcp__capy-mcp__get_preview_brief` with `task: "build_preview"`
+2. Executes every step in the returned `inspection_plan`
+3. Follows all constraints from the brief
+4. Builds the preview page at `deliverable_spec.preview_entry_file`
+5. Calls `mcp__capy-mcp__get_design_system` to persist the artifact
+6. Reports which file was written, which sections were implemented, and which components were reused vs. created
+
+<Tip>
+  Pass the user's request as context when invoking the skill: `/capy:preview Create a component catalog for the design team`. The `userGoal` is threaded into the brief's `instructions` field so the agent stays aligned with the task.
+</Tip>
+
+---
+
+## Updating an existing preview
+
+When the repo changes and you need to refresh `/preview`, use `task: "update_preview"` instead of rebuilding from scratch. For the full incremental update workflow, see [Incremental preview updates](/guides/incremental-updates).

@@ -1,0 +1,174 @@
+---
+title: "MCP Server"
+description: "Install and run capy-mcp as a stdio MCP server with any MCP-compatible AI coding agent."
+---
+
+`capy-mcp` is a stdio MCP server that inspects a React or Next.js repository and returns structured context for AI coding agents. It does not generate code itself — it gives agents the repo map, inspection plan, constraints, warnings, and target file they need to implement or update a `/preview` route.
+
+It works with any MCP-compatible agent: Cursor, Windsurf, Claude Code, OpenCode, and others.
+
+<Note>
+  Node.js **>= 18** is required. Check your version with `node --version` before proceeding.
+</Note>
+
+## Tools exposed
+
+The server registers three MCP tools:
+
+| Tool | Description |
+|------|-------------|
+| `get_preview_brief` | Returns a repo map, inspection plan, constraints, and `/preview` deliverable spec. Accepts `task`, `changedFiles`, and `userGoal` arguments. |
+| `get_design_system` | Writes a stable machine-readable artifact to `.capy/design-system.json` and returns a summary of extracted tokens and components. |
+| `update_preview` | Diffs the current repo against the previous Capy snapshot, refreshes `.capy/design-system.json`, and returns an incremental `/preview` update brief. Works without git. |
+
+## Setup
+
+<Steps>
+  <Step title="Install capy-mcp">
+    You can run `capy-mcp` directly with `npx` (no installation required), install it globally, or add it as a local project dependency.
+
+    <CodeGroup>
+      ```bash npx (no install)
+      npx -y capy-mcp
+      ```
+
+      ```bash npm (global)
+      npm install -g capy-mcp
+      ```
+
+      ```bash npm (local)
+      npm install capy-mcp
+      ```
+
+      ```bash pnpm (local)
+      pnpm add capy-mcp
+      ```
+
+      ```bash yarn (local)
+      yarn add capy-mcp
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Add the MCP server config">
+    Add the following to your agent's MCP configuration file. Most agents use a file named `.mcp.json`, `mcp.json`, or a settings JSON that includes an `mcpServers` key.
+
+    ```json
+    {
+      "mcpServers": {
+        "capy": {
+          "command": "npx",
+          "args": ["-y", "capy-mcp"]
+        }
+      }
+    }
+    ```
+
+    Using `npx -y capy-mcp` means the server is always fetched from npm and requires no local installation. To pin a version, replace `capy-mcp` with `capy-mcp@1.0.11`.
+  </Step>
+
+  <Step title="Verify the connection">
+    Restart your agent or reload its MCP servers. The agent should now list `get_preview_brief`, `get_design_system`, and `update_preview` as available tools.
+
+    If the tools do not appear, check that Node >= 18 is on your `PATH` and that the config file is in the location your agent expects.
+  </Step>
+</Steps>
+
+## Specifying a project root
+
+By default `capy-mcp` uses the current working directory as the project root. To point it at a specific path, pass the directory as a positional CLI argument:
+
+```bash
+npx capy-mcp /path/to/project
+```
+
+This is useful when running the server from a global install or from outside the repo directory.
+
+## Agent-specific config locations
+
+<Tabs>
+  <Tab title="Cursor">
+    Add to `.cursor/mcp.json` in your project root, or to the global Cursor MCP settings.
+
+    ```json
+    {
+      "mcpServers": {
+        "capy": {
+          "command": "npx",
+          "args": ["-y", "capy-mcp"]
+        }
+      }
+    }
+    ```
+  </Tab>
+
+  <Tab title="Claude Code">
+    Add to `.mcp.json` in your project root. Claude Code picks this file up automatically.
+
+    ```json
+    {
+      "mcpServers": {
+        "capy-mcp": {
+          "command": "npx",
+          "args": ["-y", "capy-mcp@latest"]
+        }
+      }
+    }
+    ```
+
+    <Tip>
+      The [Claude Code Skill Pack](/installation/claude-code-plugin) bundles this config along with three slash-command skills for an integrated workflow.
+    </Tip>
+  </Tab>
+
+  <Tab title="Windsurf">
+    Add to the `mcpServers` block in your Windsurf MCP settings file.
+
+    ```json
+    {
+      "mcpServers": {
+        "capy": {
+          "command": "npx",
+          "args": ["-y", "capy-mcp"]
+        }
+      }
+    }
+    ```
+  </Tab>
+
+  <Tab title="OpenCode">
+    Install the `opencode-capy` plugin for a fully integrated experience with registered tools and project-context awareness.
+
+    <Tip>
+      See the [OpenCode Plugin](/installation/opencode-plugin) page for setup instructions.
+    </Tip>
+  </Tab>
+</Tabs>
+
+## Programmatic server creation
+
+`capy-mcp` also exports `createServer` and `main` for embedding the MCP server in your own Node.js process:
+
+```typescript
+import { createServer, main } from "capy-mcp";
+
+// Create a server bound to a specific project root
+const server = createServer("/path/to/project");
+
+// Or start the full stdio server (reads project root from process.argv[2] or process.cwd())
+await main();
+```
+
+`createServer(projectRoot?)` returns a configured `McpServer` instance with all three tools registered. `main()` creates the server, connects it to a `StdioServerTransport`, and starts listening — this is what `npx capy-mcp` runs internally.
+
+## What the tools return
+
+`get_preview_brief` returns a structured object with:
+
+- `project_facts` — framework, routing style, styling approach
+- `inspection_plan` — ordered list of files the agent should read
+- `constraints` — rules the agent must follow when writing code
+- `deliverable_spec` — target file path and required sections
+- `update_strategy` — how to diff and patch on subsequent runs
+- `warnings` — anything unusual detected in the repo
+- `instructions` — step-by-step guidance for the implementing agent

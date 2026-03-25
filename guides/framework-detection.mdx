@@ -1,0 +1,254 @@
+---
+title: "Framework detection"
+description: "How Capy identifies your React or Next.js setup, picks the right preview file path, and detects your package manager."
+---
+
+Capy inspects `package.json` and the filesystem to determine what kind of project it is dealing with. The result drives every other decision: which preview entry file to use, which routing style to apply in the inspection plan, and whether to raise a confirmation warning before the agent builds `/preview`.
+
+---
+
+## The five framework kinds
+
+Capy classifies every project as one of five `FrameworkKind` values:
+
+| Kind | Label | Routing style | `needsConfirmation` |
+|------|-------|---------------|---------------------|
+| `next-app-router` | Next.js App Router | `app-router` | `false` |
+| `next-pages-router` | Next.js Pages Router | `pages-router` | `false` |
+| `react-router` | React + React Router | `react-router` | `false` |
+| `react-no-router` | React without router | `none` | `true` |
+| `unknown` | Unknown framework | `unknown` | `true` |
+
+`needsConfirmation: true` means Capy is not certain about the routing setup and adds a `confirmationMessage` to both the `constraints` and `warnings` arrays in the preview brief.
+
+---
+
+## Detection logic
+
+Capy reads `package.json` first to check for `next`, `react`, and `react-router-dom` in `dependencies` and `devDependencies`. It then checks for the presence of specific directories to distinguish between Next.js routing styles.
+
+```typescript
+import { detectFramework } from "capy-mcp";
+
+const framework = await detectFramework("/path/to/project");
+
+console.log(framework.kind);            // e.g. "next-app-router"
+console.log(framework.label);           // e.g. "Next.js App Router"
+console.log(framework.routingStyle);    // e.g. "app-router"
+console.log(framework.previewEntryFile); // e.g. "src/app/preview/page.tsx"
+console.log(framework.packageManager);  // e.g. "pnpm"
+console.log(framework.needsConfirmation); // false
+```
+
+The detection runs in this priority order:
+
+<Steps>
+  <Step title="Next.js + src/app directory">
+    If `package.json` has `next` in dependencies **and** `src/app/` exists:
+
+    ```
+    kind:             next-app-router
+    routingStyle:     app-router
+    previewEntryFile: src/app/preview/page.tsx
+    ```
+  </Step>
+
+  <Step title="Next.js + app directory (no src prefix)">
+    If `package.json` has `next` **and** `app/` exists (but `src/app/` does not):
+
+    ```
+    kind:             next-app-router
+    routingStyle:     app-router
+    previewEntryFile: app/preview/page.tsx
+    ```
+  </Step>
+
+  <Step title="Next.js + src/pages directory">
+    If `package.json` has `next` **and** `src/pages/` exists:
+
+    ```
+    kind:             next-pages-router
+    routingStyle:     pages-router
+    previewEntryFile: src/pages/preview.tsx
+    ```
+  </Step>
+
+  <Step title="Next.js + pages directory (no src prefix)">
+    If `package.json` has `next` **and** `pages/` exists:
+
+    ```
+    kind:             next-pages-router
+    routingStyle:     pages-router
+    previewEntryFile: pages/preview.tsx
+    ```
+  </Step>
+
+  <Step title="React + react-router-dom">
+    If `package.json` has `react` **and** `react-router-dom`:
+
+    ```
+    kind:             react-router
+    routingStyle:     react-router
+    previewEntryFile: src/routes/preview.tsx
+    ```
+  </Step>
+
+  <Step title="React only (no router detected)">
+    If `package.json` has `react` but neither `next` nor `react-router-dom`:
+
+    ```
+    kind:              react-no-router
+    routingStyle:      none
+    previewEntryFile:  src/routes/preview.tsx
+    needsConfirmation: true
+    confirmationMessage: "This repo looks like React without react-router-dom.
+                          The agent should confirm router setup before implementing /preview."
+    ```
+
+    <Warning>
+      The `previewEntryFile` for `react-no-router` falls back to `src/routes/preview.tsx`. This is a best-effort guess. The agent must confirm the actual router setup before writing the file.
+    </Warning>
+  </Step>
+
+  <Step title="Fallback: unknown">
+    If no React or Next.js dependency is detected:
+
+    ```
+    kind:              unknown
+    routingStyle:      unknown
+    previewEntryFile:  preview-entry-file-unknown
+    needsConfirmation: true
+    confirmationMessage: "Framework detection was inconclusive.
+                          The agent should inspect routing manually before building /preview."
+    ```
+
+    <Warning>
+      When `kind` is `unknown`, the `previewEntryFile` is the literal string `"preview-entry-file-unknown"`. The agent must determine the correct path before writing any files.
+    </Warning>
+  </Step>
+</Steps>
+
+---
+
+## Preview entry file by framework
+
+<Tabs>
+  <Tab title="next-app-router">
+    Next.js App Router uses file-system routing under `app/`. The preview page is a standard Next.js page component.
+
+    ```
+    # With src directory
+    src/app/preview/page.tsx
+
+    # Without src directory
+    app/preview/page.tsx
+    ```
+
+    Accessible at `/preview` when the dev server is running.
+  </Tab>
+
+  <Tab title="next-pages-router">
+    Next.js Pages Router maps files in `pages/` directly to routes.
+
+    ```
+    # With src directory
+    src/pages/preview.tsx
+
+    # Without src directory
+    pages/preview.tsx
+    ```
+
+    Accessible at `/preview` when the dev server is running.
+  </Tab>
+
+  <Tab title="react-router">
+    React Router projects use `src/routes/` as the conventional location for route components.
+
+    ```
+    src/routes/preview.tsx
+    ```
+
+    The agent must also register this route in the router configuration.
+  </Tab>
+
+  <Tab title="react-no-router">
+    For React projects without a detected router, Capy falls back to `src/routes/preview.tsx` but sets `needsConfirmation: true`.
+
+    The agent must:
+    1. Confirm how the project handles client-side routing
+    2. Determine the actual correct path for the preview component
+    3. Wire up the route appropriately for the project's routing approach
+  </Tab>
+
+  <Tab title="unknown">
+    When detection is inconclusive, `previewEntryFile` is set to the literal string `"preview-entry-file-unknown"`. The agent must inspect the project manually.
+  </Tab>
+</Tabs>
+
+---
+
+## The FrameworkInfo object
+
+The full `FrameworkInfo` type returned by `detectFramework()`:
+
+```typescript
+interface FrameworkInfo {
+  kind: FrameworkKind;           // "next-app-router" | "next-pages-router" | "react-router" | "react-no-router" | "unknown"
+  label: string;                 // Human-readable name, e.g. "Next.js App Router"
+  routingStyle: RoutingStyle;    // "app-router" | "pages-router" | "react-router" | "none" | "unknown"
+  previewRoute: string;          // Always "/preview"
+  previewEntryFile: string;      // The file path where the preview page should be written
+  packageManager: "npm" | "pnpm" | "yarn" | "bun";
+  needsConfirmation: boolean;    // true when the agent must confirm routing before building
+  confirmationMessage?: string;  // Present when needsConfirmation is true
+}
+```
+
+The `RoutingStyle` enum:
+
+```typescript
+type RoutingStyle =
+  | "app-router"    // Next.js App Router (file-system routing under app/)
+  | "pages-router"  // Next.js Pages Router (file-system routing under pages/)
+  | "react-router"  // React Router DOM
+  | "none"          // React with no detected router
+  | "unknown";      // Could not determine routing style
+```
+
+---
+
+## Package manager detection
+
+Capy reads the `packageManager` field from `package.json` (the [Corepack](https://nodejs.org/api/corepack.html) standard) and maps it to one of four values:
+
+| `packageManager` value | Detected as |
+|------------------------|-------------|
+| Starts with `"pnpm"` | `"pnpm"` |
+| Starts with `"yarn"` | `"yarn"` |
+| Starts with `"bun"` | `"bun"` |
+| Anything else or absent | `"npm"` |
+
+Example `package.json` entries that Capy recognizes:
+
+```json
+{ "packageManager": "pnpm@8.15.0" }   → "pnpm"
+{ "packageManager": "yarn@4.1.0" }    → "yarn"
+{ "packageManager": "bun@1.1.0" }     → "bun"
+{ "packageManager": "npm@10.2.0" }    → "npm"
+```
+
+If `package.json` is missing or does not include a `packageManager` field, Capy defaults to `"npm"`.
+
+---
+
+## How the brief uses framework info
+
+The `FrameworkInfo` result flows into every part of the preview brief:
+
+- **`inspectionPlan`** — steps 1 and 2 use `routingStyle` to suggest the right shell files (`layout.tsx` for app-router, `_app.tsx` for pages-router)
+- **`constraints`** — if `needsConfirmation` is `true`, the `confirmationMessage` is appended to the constraints list
+- **`warnings`** — the `confirmationMessage` is also surfaced in the `warnings` array
+- **`deliverableSpec.previewEntryFile`** — the exact path the agent must write to
+- **`instructions`** — the natural-language instruction string references the resolved `previewEntryFile`
+
+The `FrameworkInfo` is also copied verbatim into the [design-system artifact](/guides/design-system-artifact) under the `repo` key.

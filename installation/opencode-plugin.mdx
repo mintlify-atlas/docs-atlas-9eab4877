@@ -1,0 +1,145 @@
+---
+title: "OpenCode Plugin"
+description: "Install opencode-capy to register Capy's tools natively inside OpenCode with full project-context awareness."
+---
+
+`opencode-capy` is an [OpenCode](https://opencode.ai) plugin that registers Capy's tools directly in the OpenCode tool registry. It is a thin wrapper around `capy-mcp` — both packages are required.
+
+Unlike the raw MCP server setup, the plugin resolves the project root from OpenCode's session context automatically, so you do not need to pass paths manually.
+
+<Note>
+  **Peer dependencies:** `@opencode-ai/plugin >= 1.0.0` and `capy-mcp >= 1.0.0` must both be present. `capy-mcp` is marked optional in the peer deps so the plugin installs without error, but Capy's tools will fail at runtime if `capy-mcp` is not resolvable.
+</Note>
+
+## Registered tools
+
+The plugin registers four tools into OpenCode's tool registry:
+
+| Tool name | Description |
+|-----------|-------------|
+| `capy_get_preview_brief` | Returns a repo map, inspection plan, constraints, and exact `/preview` spec. Call this first for any UI preview, design-system, component-catalog, or style-audit task. |
+| `capy_get_design_system` | Builds and writes a stable machine-readable design-system artifact to `.capy/design-system.json`. Use when you need a durable JSON source of truth for UI work. |
+| `capy_update_preview` | Diffs the current project against Capy's last snapshot, refreshes the design-system artifact, and returns an incremental `/preview` update brief. Works without git. |
+| `capy_detect_framework` | Detects the framework (Next.js, React Router, etc.) and routing style of the current project. |
+
+## Setup
+
+<Steps>
+  <Step title="Install both packages">
+    Install `opencode-capy` and `capy-mcp` in your project (or globally). Both are needed at runtime.
+
+    <CodeGroup>
+      ```bash npm
+      npm install opencode-capy capy-mcp
+      ```
+
+      ```bash pnpm
+      pnpm add opencode-capy capy-mcp
+      ```
+
+      ```bash yarn
+      yarn add opencode-capy capy-mcp
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Register the plugin in your OpenCode config">
+    Import `CapyPlugin` and add it to the `plugins` array in your OpenCode configuration.
+
+    ```typescript
+    import { CapyPlugin } from "opencode-capy";
+
+    export default {
+      plugins: [CapyPlugin],
+    };
+    ```
+
+    `CapyPlugin` is a standard `Plugin` from `@opencode-ai/plugin`. It is also exported as the default export, so you can use either form:
+
+    ```typescript
+    // named export
+    import { CapyPlugin } from "opencode-capy";
+
+    // default export
+    import CapyPlugin from "opencode-capy";
+    ```
+  </Step>
+
+  <Step title="Verify the tools are available">
+    Start a new OpenCode session in a React or Next.js project. The agent should have access to all four `capy_*` tools. You can confirm by asking OpenCode to list available tools or by calling `capy_detect_framework` directly.
+  </Step>
+</Steps>
+
+## Tool reference
+
+### `capy_get_preview_brief`
+
+Get a structured brief for building or updating the `/preview` route.
+
+```typescript
+capy_get_preview_brief({
+  task: "build_preview" | "update_preview",  // default: "build_preview"
+  changedFiles?: string[],  // files changed since the previous preview pass
+  userGoal?: string,        // the user's request, for brief alignment
+})
+```
+
+Returns a JSON object with `project_facts`, `inspection_plan`, `constraints`, `deliverable_spec`, `update_strategy`, `warnings`, and `instructions`.
+
+### `capy_get_design_system`
+
+Build or refresh the design-system artifact.
+
+```typescript
+capy_get_design_system({
+  artifactPath?: string,  // default: ".capy/design-system.json"
+  mode?: "build" | "update",  // default: "build"
+  changedFiles?: string[],
+  userGoal?: string,
+})
+```
+
+Writes the artifact to `artifactPath` and returns a summary plus the full artifact contents.
+
+### `capy_update_preview`
+
+Incremental preview update after code changes.
+
+```typescript
+capy_update_preview({
+  snapshotPath?: string,      // default: ".capy/preview-state.json"
+  designSystemPath?: string,  // default: ".capy/design-system.json"
+  changedFiles?: string[],    // manual override for changed files
+  userGoal?: string,
+})
+```
+
+Writes an updated `.capy/preview-state.json` and `.capy/design-system.json`, then returns a diff-based update brief.
+
+### `capy_detect_framework`
+
+Detect framework and routing style. Takes no arguments.
+
+```typescript
+capy_detect_framework({})
+```
+
+Returns a `FrameworkInfo` JSON object with `kind` (e.g. `"next-app-router"`), `routingStyle` (e.g. `"app-router"`), `previewEntryFile`, `packageManager`, `needsConfirmation`, and optionally `confirmationMessage`.
+
+## How the plugin resolves the project root
+
+Each tool reads `context.directory` from the OpenCode session context and falls back to `process.cwd()` if it is not set:
+
+```typescript
+const projectRoot = directory ?? process.cwd();
+```
+
+This means the tools always operate on the project OpenCode has open, with no manual path configuration required.
+
+## Requirements
+
+| Dependency | Version |
+|------------|---------|
+| Node.js | >= 18 |
+| `@opencode-ai/plugin` | >= 1.0.0 |
+| `capy-mcp` | >= 1.0.0 |

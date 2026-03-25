@@ -1,0 +1,95 @@
+---
+title: "detectFramework()"
+description: "Inspects a repo's package.json and directory structure to identify the framework, routing style, preview entry file, and package manager."
+---
+
+`detectFramework` reads `package.json` and probes the filesystem to determine which React or Next.js variant a repo uses. It is the first function called by every other Capy function.
+
+## Signature
+
+```typescript
+import { detectFramework } from "capy-mcp";
+
+detectFramework(projectRoot: string): Promise<FrameworkInfo>
+```
+
+## Parameters
+
+<ParamField path="projectRoot" type="string" required>
+  Absolute path to the root of the repo. Capy reads `package.json` from this directory and probes for `app/`, `src/app/`, `pages/`, and `src/pages/` subdirectories.
+</ParamField>
+
+## Returns
+
+Returns `Promise<FrameworkInfo>`. See [TypeScript types](/api/types) for the full interface.
+
+<ResponseField name="kind" type="FrameworkKind" required>
+  The detected framework variant. One of `"next-app-router"`, `"next-pages-router"`, `"react-router"`, `"react-no-router"`, or `"unknown"`.
+</ResponseField>
+
+<ResponseField name="label" type="string" required>
+  Human-readable framework name (e.g. `"Next.js App Router"`).
+</ResponseField>
+
+<ResponseField name="routingStyle" type="RoutingStyle" required>
+  The routing convention in use. One of `"app-router"`, `"pages-router"`, `"react-router"`, `"none"`, or `"unknown"`.
+</ResponseField>
+
+<ResponseField name="previewRoute" type="string" required>
+  The URL path where the `/preview` page should be served. Always `"/preview"`.
+</ResponseField>
+
+<ResponseField name="previewEntryFile" type="string" required>
+  The file path the agent should create or update for the preview page. Varies by framework (e.g. `"src/app/preview/page.tsx"` for Next.js App Router with `src/`).
+</ResponseField>
+
+<ResponseField name="packageManager" type='"npm" | "pnpm" | "yarn" | "bun"' required>
+  The detected package manager, inferred from the `packageManager` field in `package.json`. Defaults to `"npm"` when the field is absent.
+</ResponseField>
+
+<ResponseField name="needsConfirmation" type="boolean" required>
+  `true` when framework detection was inconclusive. The agent should confirm routing manually before implementing `/preview`. Set for `react-no-router` and `unknown`.
+</ResponseField>
+
+<ResponseField name="confirmationMessage" type="string">
+  Present when `needsConfirmation` is `true`. A human-readable message the agent can surface to ask the user to confirm the routing setup before proceeding.
+</ResponseField>
+
+## FrameworkKind values
+
+Capy probes `package.json` dependencies and the filesystem in priority order:
+
+| Kind | Detected when |
+|---|---|
+| `next-app-router` | `next` is a dependency **and** `src/app/` or `app/` exists |
+| `next-pages-router` | `next` is a dependency **and** `src/pages/` or `pages/` exists |
+| `react-router` | `react` and `react-router-dom` are both dependencies |
+| `react-no-router` | `react` is a dependency but `react-router-dom` is absent |
+| `unknown` | None of the above conditions match |
+
+<Note>
+  When `kind` is `react-no-router` or `unknown`, the returned `FrameworkInfo` has `needsConfirmation: true` and includes a `confirmationMessage`. Capy propagates this message into the `constraints` and `warnings` arrays of any `PreviewBrief` it builds for that repo.
+</Note>
+
+## Example
+
+```typescript
+import { detectFramework } from "capy-mcp";
+
+const framework = await detectFramework("/absolute/path/to/my-app");
+
+console.log(framework.kind);
+// e.g. "next-app-router"
+
+console.log(framework.previewEntryFile);
+// e.g. "src/app/preview/page.tsx"
+
+console.log(framework.packageManager);
+// e.g. "pnpm"
+
+if (framework.needsConfirmation) {
+  console.warn(framework.confirmationMessage);
+  // "This repo looks like React without react-router-dom. The agent should
+  //  confirm router setup before implementing /preview."
+}
+```

@@ -1,0 +1,188 @@
+---
+title: "runPreviewUpdate()"
+description: "Diffs tracked source files against a prior snapshot, refreshes the design-system artifact, and returns a PreviewUpdateResult scoped to what changed."
+---
+
+Capy exports three functions for the incremental-update workflow:
+
+- **`runPreviewUpdate`** — high-level orchestrator. Diffs the repo, refreshes the design-system artifact, updates the snapshot, and returns a complete `PreviewUpdateResult`.
+- **`buildPreviewStateSnapshot`** — low-level. Hashes all tracked source files in the repo and returns a `PreviewStateSnapshot` in memory.
+- **`writePreviewStateSnapshot`** — low-level. Writes a `PreviewStateSnapshot` to disk as JSON.
+
+Use `runPreviewUpdate` when you want the full update pipeline in a single call. Use the lower-level functions when you need fine-grained control over when snapshots are read, compared, or written.
+
+<Note>
+  `runPreviewUpdate` does not use git. It detects changes by comparing SHA-1 hashes of source files (`.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss`, `.sass`, `.less`) against the previous snapshot stored in `.capy/preview-state.json`.
+</Note>
+
+## Signatures
+
+```typescript
+import {
+  runPreviewUpdate,
+  buildPreviewStateSnapshot,
+  writePreviewStateSnapshot,
+} from "capy-mcp";
+
+runPreviewUpdate(
+  projectRoot: string,
+  options?: PreviewUpdateInput
+): Promise<PreviewUpdateResult>
+
+buildPreviewStateSnapshot(
+  projectRoot: string
+): Promise<PreviewStateSnapshot>
+
+writePreviewStateSnapshot(
+  projectRoot: string,
+  snapshotPath: string,
+  snapshot: PreviewStateSnapshot
+): Promise<void>
+```
+
+## Parameters — `runPreviewUpdate`
+
+<ParamField path="projectRoot" type="string" required>
+  Absolute path to the root of the repo.
+</ParamField>
+
+<ParamField path="options.snapshotPath" type="string" default=".capy/preview-state.json">
+  Path to the file where Capy reads the prior snapshot and writes the new one, relative to `projectRoot`.
+</ParamField>
+
+<ParamField path="options.designSystemPath" type="string" default=".capy/design-system.json">
+  Path to the design-system artifact to refresh, relative to `projectRoot`. Capy rewrites this file on every `runPreviewUpdate` call.
+</ParamField>
+
+<ParamField path="options.changedFiles" type="string[]">
+  Manual override for the changed-files list. When provided, Capy skips snapshot diffing entirely and uses this list directly. Sets `usedManualChangedFiles: true` on the result.
+</ParamField>
+
+<ParamField path="options.userGoal" type="string">
+  Optional user request. Passed through to the `PreviewBrief` `instructions` field to keep the update aligned with the task.
+</ParamField>
+
+## Parameters — `buildPreviewStateSnapshot`
+
+<ParamField path="projectRoot" type="string" required>
+  Absolute path to the root of the repo. Capy globs all `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss`, `.sass`, and `.less` files under this directory, excluding `node_modules`, `.next`, `dist`, `build`, `coverage`, `.git`, and `.capy`.
+</ParamField>
+
+## Parameters — `writePreviewStateSnapshot`
+
+<ParamField path="projectRoot" type="string" required>
+  Absolute path to the root of the repo. Used to resolve `snapshotPath`.
+</ParamField>
+
+<ParamField path="snapshotPath" type="string" required>
+  Destination path for the snapshot JSON file, relative to `projectRoot`.
+</ParamField>
+
+<ParamField path="snapshot" type="PreviewStateSnapshot" required>
+  The snapshot object to serialise and write.
+</ParamField>
+
+## Returns — `runPreviewUpdate`
+
+Returns `Promise<PreviewUpdateResult>`. See [TypeScript types](/api/types) for the full interface.
+
+<ResponseField name="snapshotPath" type="string" required>
+  The resolved path of the snapshot file that was read and updated.
+</ResponseField>
+
+<ResponseField name="designSystemPath" type="string" required>
+  The resolved path of the design-system artifact that was refreshed.
+</ResponseField>
+
+<ResponseField name="changedFiles" type="string[]" required>
+  Sorted list of files that changed since the last snapshot. Empty on a first run (`baselineCreated: true`) or when no files changed.
+</ResponseField>
+
+<ResponseField name="baselineCreated" type="boolean" required>
+  `true` when no prior snapshot was found and Capy created a new baseline. On the first run, incremental diffing is not possible and `changedFiles` will be empty.
+</ResponseField>
+
+<ResponseField name="usedManualChangedFiles" type="boolean" required>
+  `true` when the caller supplied `options.changedFiles` and Capy skipped snapshot diffing.
+</ResponseField>
+
+<ResponseField name="previewBrief" type="PreviewBrief" required>
+  A full `PreviewBrief` scoped to the detected changes. Same shape as the return value of [`buildPreviewBrief`](/api/library/build-preview-brief).
+</ResponseField>
+
+<ResponseField name="designSystem" type="DesignSystemArtifact" required>
+  The refreshed `DesignSystemArtifact` written to `designSystemPath`. Same shape as the return value of [`buildDesignSystemArtifact`](/api/library/build-design-system-artifact).
+</ResponseField>
+
+<ResponseField name="warnings" type="string[]" required>
+  Actionable warnings. Includes a notice when `baselineCreated` is `true`, when `usedManualChangedFiles` is `true`, and the standard `.gitignore` reminder.
+</ResponseField>
+
+## Returns — `buildPreviewStateSnapshot`
+
+Returns `Promise<PreviewStateSnapshot>`.
+
+<ResponseField name="generatedAt" type="string" required>
+  ISO 8601 timestamp of when the snapshot was taken.
+</ResponseField>
+
+<ResponseField name="trackedFiles" type="Record<string, string>" required>
+  Map of relative file path to SHA-1 hash. Covers all source files discovered in `projectRoot` at snapshot time.
+</ResponseField>
+
+## Examples
+
+```typescript runPreviewUpdate — automatic diff
+import { runPreviewUpdate } from "capy-mcp";
+
+const result = await runPreviewUpdate("/absolute/path/to/my-app", {
+  userGoal: "Reflect the latest component changes in /preview",
+});
+
+if (result.baselineCreated) {
+  // First run — no incremental diff available yet
+  console.log("Baseline snapshot created. Run again after making changes.");
+} else {
+  console.log("Changed files:", result.changedFiles);
+  console.log("Instructions:", result.previewBrief.instructions);
+}
+```
+
+```typescript runPreviewUpdate — manual changed files
+import { runPreviewUpdate } from "capy-mcp";
+
+const result = await runPreviewUpdate("/absolute/path/to/my-app", {
+  changedFiles: [
+    "src/components/Button.tsx",
+    "src/components/Input.tsx",
+    "src/styles/tokens.css",
+  ],
+  userGoal: "Update /preview to show the new form components",
+});
+
+console.log(result.usedManualChangedFiles); // true
+console.log(result.changedFiles);
+// ["src/components/Button.tsx", "src/components/Input.tsx", "src/styles/tokens.css"]
+```
+
+```typescript buildPreviewStateSnapshot — low-level snapshot
+import { buildPreviewStateSnapshot, writePreviewStateSnapshot } from "capy-mcp";
+
+const projectRoot = "/absolute/path/to/my-app";
+
+// Build the snapshot in memory
+const snapshot = await buildPreviewStateSnapshot(projectRoot);
+
+console.log(snapshot.generatedAt);
+// e.g. "2026-03-25T10:00:00.000Z"
+
+console.log(Object.keys(snapshot.trackedFiles).length);
+// e.g. 134 — number of tracked source files
+
+// Write it to a custom path
+await writePreviewStateSnapshot(
+  projectRoot,
+  ".capy/preview-state.json",
+  snapshot
+);
+```

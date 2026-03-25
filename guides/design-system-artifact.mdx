@@ -1,0 +1,293 @@
+---
+title: "Design system artifact"
+description: "What .capy/design-system.json contains, how to build it, and how to use it in subsequent agent sessions."
+---
+
+The design-system artifact is a durable, machine-readable JSON file that Capy writes to `.capy/design-system.json`. It captures everything Capy can determine about a repo's UI system: framework facts, component inventory, CSS design tokens, and scan metadata. AI agents load this file at the start of UI sessions so they have accurate context before touching any code.
+
+---
+
+## Building the artifact
+
+<Steps>
+  <Step title="Call get_design_system">
+    Run the `get_design_system` MCP tool. This scans the repo, collects CSS variables and component exports, and writes the artifact to disk.
+
+    ```json
+    {
+      "tool": "get_design_system",
+      "input": {
+        "mode": "build",
+        "userGoal": "Catalog the design tokens and components"
+      }
+    }
+    ```
+
+    Or with the library function:
+
+    ```typescript
+    import { writeDesignSystemArtifact } from "capy-mcp";
+
+    const artifact = await writeDesignSystemArtifact("/path/to/project", {
+      mode: "build",
+      userGoal: "Catalog the design tokens and components",
+    });
+
+    console.log("Written to:", artifact.artifact.artifactPath);
+    // → .capy/design-system.json
+    ```
+  </Step>
+
+  <Step title="Verify the output">
+    The tool returns a summary of what was found:
+
+    ```json
+    {
+      "artifact_path": ".capy/design-system.json",
+      "framework": "next-app-router",
+      "routing_style": "app-router",
+      "preview_route": "/preview",
+      "preview_entry_file": "src/app/preview/page.tsx",
+      "component_count": 42,
+      "css_variable_count": 87,
+      "component_dirs": ["src/components", "src/ui"],
+      "style_files": ["src/app/globals.css", "src/styles/theme.css"],
+      "discovered_families": ["Button", "Card", "Input", "Badge"]
+    }
+    ```
+  </Step>
+
+  <Step title="Add .capy/ to .gitignore">
+    The `.capy/` directory is a local agent artifact and must not be committed to the repository.
+
+    ```text
+    # Capy artifacts
+    .capy/
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Full artifact structure
+
+Here is a realistic example of a complete `.capy/design-system.json` file:
+
+```json
+{
+  "artifact": {
+    "generatedAt": "2025-09-15T14:32:00.000Z",
+    "mode": "build",
+    "artifactPath": ".capy/design-system.json",
+    "changedFiles": []
+  },
+  "repo": {
+    "framework": "next-app-router",
+    "routingStyle": "app-router",
+    "previewRoute": "/preview",
+    "previewEntryFile": "src/app/preview/page.tsx",
+    "packageManager": "pnpm"
+  },
+  "scan": {
+    "componentDirs": ["src/components", "src/ui"],
+    "pageDirs": ["src/app"],
+    "styleFiles": ["src/app/globals.css", "src/styles/theme.css"],
+    "uiDirs": ["src/ui"],
+    "discoveredFamilies": ["Button", "Card", "Input", "Badge", "Dialog"]
+  },
+  "tokens": {
+    "cssVariables": [
+      {
+        "name": "--color-primary",
+        "value": "#6366f1",
+        "category": "color",
+        "file": "src/app/globals.css",
+        "line": 12
+      },
+      {
+        "name": "--color-background",
+        "value": "#ffffff",
+        "category": "color",
+        "file": "src/app/globals.css",
+        "line": 14
+      },
+      {
+        "name": "--font-sans",
+        "value": "'Inter', sans-serif",
+        "category": "typography",
+        "file": "src/styles/theme.css",
+        "line": 4
+      },
+      {
+        "name": "--spacing-base",
+        "value": "1rem",
+        "category": "layout",
+        "file": "src/styles/theme.css",
+        "line": 9
+      }
+    ],
+    "themeSourceFiles": ["src/app/globals.css", "src/styles/theme.css"]
+  },
+  "components": {
+    "count": 3,
+    "items": [
+      {
+        "name": "Button",
+        "path": "src/ui/Button.tsx",
+        "exports": ["Button"],
+        "kind": "primitive"
+      },
+      {
+        "name": "Card",
+        "path": "src/components/Card.tsx",
+        "exports": ["Card", "CardHeader", "CardBody"],
+        "kind": "component"
+      },
+      {
+        "name": "UserProfile",
+        "path": "src/features/UserProfile.tsx",
+        "exports": ["UserProfile"],
+        "kind": "feature"
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Schema reference
+
+<AccordionGroup>
+  <Accordion title="artifact — metadata about this build">
+    The `artifact` object records when and how the file was generated.
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `generatedAt` | `string` (ISO 8601) | Timestamp when the artifact was written |
+    | `mode` | `"build"` \| `"update"` | Whether this was a full build or an incremental update |
+    | `artifactPath` | `string` | Relative path where the file was written, e.g. `.capy/design-system.json` |
+    | `changedFiles` | `string[]` | Files passed in as changed during an update run; empty array on a full build |
+  </Accordion>
+
+  <Accordion title="repo — framework and routing facts">
+    The `repo` object contains what Capy detected about the project's setup.
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `framework` | `FrameworkKind` | One of `next-app-router`, `next-pages-router`, `react-router`, `react-no-router`, `unknown` |
+    | `routingStyle` | `RoutingStyle` | One of `app-router`, `pages-router`, `react-router`, `none`, `unknown` |
+    | `previewRoute` | `string` | The URL path for the preview page, always `/preview` |
+    | `previewEntryFile` | `string` | The file path where the preview page should be written |
+    | `packageManager` | `"npm"` \| `"pnpm"` \| `"yarn"` \| `"bun"` | Detected from `package.json` `packageManager` field |
+  </Accordion>
+
+  <Accordion title="scan — directories and families Capy discovered">
+    The `scan` object records what Capy found when mapping the repo structure.
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `componentDirs` | `string[]` | Likely component directories (e.g. `src/components`) |
+    | `pageDirs` | `string[]` | Likely page/route directories (e.g. `src/app`) |
+    | `styleFiles` | `string[]` | Likely style and theme files containing CSS variables |
+    | `uiDirs` | `string[]` | Likely primitive UI directories (e.g. `src/ui`) |
+    | `discoveredFamilies` | `string[]` | Component family names Capy's component discovery plan identified |
+  </Accordion>
+
+  <Accordion title="tokens — CSS variables and design tokens">
+    The `tokens` object contains all CSS custom properties collected from `scan.styleFiles`.
+
+    **`tokens.cssVariables`** is an array of `CssVariableRecord`:
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `name` | `string` | Full custom property name including `--` prefix, e.g. `--color-primary` |
+    | `value` | `string` | The variable's resolved value as it appears in the source file |
+    | `category` | `"color"` \| `"typography"` \| `"layout"` \| `"other"` | Inferred category based on the variable name |
+    | `file` | `string` | Relative path to the source file where the variable is defined |
+    | `line` | `number` | Line number of the declaration in that file |
+
+    **Category classification rules** (from `design-system.ts`):
+
+    - `color` — name matches `color`, `bg`, `text`, `border`, `surface`, `accent`, `primary`, `secondary`, `foreground`
+    - `typography` — name matches `font`, `type`, `text`, `leading`, `tracking`, `heading`, `body`
+    - `layout` — name matches `space`, `spacing`, `gap`, `radius`, `shadow`, `size`, `width`, `height`
+    - `other` — anything that doesn't match the above patterns
+
+    **`tokens.themeSourceFiles`** is the list of style files that were scanned, same as `scan.styleFiles`.
+  </Accordion>
+
+  <Accordion title="components — component inventory">
+    The `components` object records every component file Capy found in `scan.componentDirs`.
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `count` | `number` | Total number of component files inventoried |
+    | `items` | `ComponentRecord[]` | Array of individual component records |
+
+    Each `ComponentRecord` has:
+
+    | Field | Type | Description |
+    |-------|------|-------------|
+    | `name` | `string` | Primary export name, or the filename stem if no PascalCase export is found |
+    | `path` | `string` | Relative path to the component file |
+    | `exports` | `string[]` | All PascalCase named exports found in the file (`export function`, `export const`, `export class`, `export default function`) |
+    | `kind` | `"primitive"` \| `"component"` \| `"feature"` \| `"unknown"` | Inferred from the file path |
+
+    **Kind classification rules** (from `design-system.ts`):
+
+    - `primitive` — path includes `/ui/`
+    - `component` — path includes `/components/`
+    - `feature` — path includes `/features/`
+    - `unknown` — path doesn't match any of the above patterns
+
+    Files matching `*.test.*`, `*.spec.*`, `*.stories.*`, `*.story.*` and directories `node_modules`, `.next`, `dist`, `build`, `coverage`, `preview` are excluded from the scan.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Using the artifact in agent sessions
+
+The primary purpose of `.capy/design-system.json` is to give AI agents accurate context at the start of a UI session — without needing to re-scan the repo from scratch.
+
+**Recommended agent instructions:**
+
+```text
+Before writing any UI code for this project, load .capy/design-system.json.
+Use the cssVariables for color, spacing, and typography values.
+Use the components list to find existing components before creating new ones.
+Use the repo.previewEntryFile path if you need to update the /preview page.
+```
+
+Typical session flow:
+
+1. Agent reads `.capy/design-system.json` at session start
+2. Agent uses `tokens.cssVariables` to get real color and spacing values instead of guessing
+3. Agent uses `components.items` to find existing components before creating new ones
+4. Agent uses `repo.previewEntryFile` to know where to write or update `/preview`
+5. If the file is stale, agent calls `get_design_system` with `mode: "update"` and the list of changed files
+
+---
+
+## Updating the artifact
+
+To refresh the artifact after UI changes, use `mode: "update"` and pass the list of changed files:
+
+```typescript
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+const artifact = await writeDesignSystemArtifact("/path/to/project", {
+  mode: "update",
+  changedFiles: [
+    "src/components/Button.tsx",
+    "src/styles/theme.css",
+  ],
+});
+```
+
+The `mode` field is recorded in `artifact.mode` in the output file, so downstream consumers can tell whether a file reflects a full scan or an incremental refresh.
+
+<Tip>
+  For automated incremental updates triggered by file changes, use the `update_preview` MCP tool instead. It handles the snapshot diff, design-system refresh, and preview brief in a single call. See [Incremental preview updates](/guides/incremental-updates).
+</Tip>

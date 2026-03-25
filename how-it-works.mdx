@@ -1,0 +1,232 @@
+---
+title: "How it works"
+description: "End-to-end flow from user request to /preview implementation, including framework detection, the preview brief schema, the design-system artifact, and snapshot-based diffs."
+---
+
+## End-to-end flow
+
+<Steps>
+  <Step title="User asks agent to build or update /preview">
+    The user asks their AI coding agent to build a preview route, audit the design system, or update `/preview` after recent changes. The agent discovers Capy's tools via MCP.
+  </Step>
+
+  <Step title="Agent calls get_preview_brief">
+    The agent calls `get_preview_brief` with `task: "build_preview"` (or `"update_preview"` for an incremental pass). It can optionally pass `changedFiles` and `userGoal` to bias the returned instructions.
+  </Step>
+
+  <Step title="Capy inspects the repo">
+    Capy runs a shallow static analysis of the repo using Node.js `fs` and `glob`. No AI inference. It:
+
+    1. Detects the framework and routing style
+    2. Finds likely component, page, style, and UI directories
+    3. Assembles a numbered inspection plan for the agent
+    4. Derives constraints and a deliverable spec for the `/preview` route
+    5. Generates a natural-language instruction string
+
+    All of this runs on your machine. No network calls.
+  </Step>
+
+  <Step title="Brief is returned to the agent">
+    The structured brief is returned as both `structuredContent` for machine-readable use and `content[0].text` as JSON text for host compatibility. The agent reads the brief before writing any code.
+  </Step>
+
+  <Step title="Agent implements /preview in the host app">
+    The agent reads the listed files, follows the `inspection_plan`, respects the `constraints`, and writes the actual `/preview` implementation directly into the user's codebase at the `preview_entry_file` path. Capy does not generate the preview code itself.
+  </Step>
+
+  <Step title="User audits /preview in the browser">
+    The user opens `/preview` in their browser to visually verify the design system is represented correctly. If anything changes, they run `update_preview` to get an incremental brief without re-scanning from scratch.
+  </Step>
+</Steps>
+
+## Framework detection
+
+Capy detects five framework states from the files present in the repo:
+
+| Value | What it means |
+|---|---|
+| `next-app-router` | Next.js project with an `app/` directory |
+| `next-pages-router` | Next.js project with a `pages/` directory |
+| `react-router` | React project using React Router |
+| `react-no-router` | React project with no detectable router |
+| `unknown` | Framework could not be determined |
+
+Based on the detected framework, Capy also resolves the correct `preview_entry_file` path:
+
+| Framework | Preview entry file |
+|---|---|
+| `next-app-router` | `src/app/preview/page.tsx` or `app/preview/page.tsx` |
+| `next-pages-router` | `src/pages/preview.tsx` |
+| `react-router` | `src/routes/preview.tsx` |
+| `react-no-router` | `src/preview.tsx` |
+
+Capy does not create these files. It only tells the agent where the preview should go.
+
+## The preview brief schema
+
+Every call to `get_preview_brief` returns a structured object with seven top-level fields:
+
+### `project_facts`
+
+Deterministic facts about the repo — no inference.
+
+```typescript
+{
+  framework: "next-app-router" | "next-pages-router" | "react-router" | "react-no-router" | "unknown";
+  routing_style: "app-router" | "pages-router" | "react-router" | "none" | "unknown";
+  preview_route: string;           // e.g. "/preview"
+  preview_entry_file: string;      // e.g. "src/app/preview/page.tsx"
+  package_manager: "npm" | "pnpm" | "yarn" | "bun";
+  likely_component_dirs: string[]; // e.g. ["src/components", "src/ui"]
+  likely_style_files: string[];    // e.g. ["src/app/globals.css"]
+  likely_page_dirs: string[];      // e.g. ["src/app"]
+  likely_ui_dirs: string[];        // e.g. ["src/components/ui"]
+}
+```
+
+### `inspection_plan`
+
+A numbered list of steps the agent should follow before writing code. Each step has a target file list and a reason.
+
+```typescript
+Array<{
+  step: number;
+  action: string;    // what to do
+  targets: string[]; // which files to read
+  reason: string;    // why this matters
+}>
+```
+
+### `constraints`
+
+An array of rule strings the agent must respect while implementing `/preview`. For example: `"Use existing components from likely_component_dirs before creating new ones."`
+
+### `deliverable_spec`
+
+The exact specification for the `/preview` route output.
+
+```typescript
+{
+  goal: string;
+  layout: "bidirectional-scroll"; // always bidirectional-scroll
+  allow_horizontal_rows: boolean;
+  preview_route: string;
+  preview_entry_file: string;
+  sections: string[];              // e.g. ["colors", "typography", "spacing", "components"]
+  use_existing_components_first: boolean;
+  interaction_features: string[];
+}
+```
+
+### `update_strategy`
+
+An array of strings describing how to approach an incremental update. Populated when `task` is `"update_preview"` or when `changedFiles` are provided.
+
+### `warnings`
+
+An array of warning strings the agent should surface to the user. For example, a `react-no-router` project produces a warning about where to mount the preview route.
+
+### `instructions`
+
+A natural-language instruction string the agent reads as a prompt. Summarizes the full brief in plain English, reinforcing the `inspection_plan`, `constraints`, and `deliverable_spec`.
+
+## The design-system artifact
+
+`get_design_system` writes `.capy/design-system.json` to the repo. This file is the machine-readable source of truth for future coding sessions.
+
+The artifact schema:
+
+```typescript
+{
+  artifact: {
+    generatedAt: string;       // ISO timestamp
+    mode: "build" | "update";
+    artifactPath: string;      // path the file was written to
+    changedFiles: string[];    // files considered in this pass
+  };
+  repo: {
+    framework: FrameworkKind;
+    routingStyle: RoutingStyle;
+    previewRoute: string;
+    previewEntryFile: string;
+    packageManager: "npm" | "pnpm" | "yarn" | "bun";
+  };
+  scan: {
+    componentDirs: string[];       // discovered component directories
+    pageDirs: string[];            // discovered page directories
+    styleFiles: string[];          // discovered style files
+    uiDirs: string[];              // discovered UI directories
+    discoveredFamilies: string[];  // e.g. ["shadcn", "radix"]
+  };
+  tokens: {
+    cssVariables: Array<{
+      name: string;
+      value: string;
+      category: "color" | "typography" | "layout" | "other";
+      file: string;
+      line: number;
+    }>;
+    themeSourceFiles: string[];
+  };
+  components: {
+    count: number;
+    items: Array<{
+      name: string;
+      path: string;
+      exports: string[];
+      kind: "primitive" | "component" | "feature" | "unknown";
+    }>;
+  };
+}
+```
+
+<Tip>
+  Commit `.capy/design-system.json` to your repo. Every future coding session can load it before making UI changes, giving the agent accurate context without re-scanning.
+</Tip>
+
+## Snapshot diffs and update_preview
+
+`update_preview` lets the agent produce an incremental brief after UI changes without re-running the full scan and without needing git.
+
+How it works:
+
+1. On the first call, Capy builds a baseline snapshot of tracked UI files, storing a hash of each file in `.capy/preview-state.json`.
+2. On subsequent calls, Capy hashes the current files and compares them against the stored snapshot.
+3. Changed, added, and removed files are computed from the diff.
+4. `.capy/design-system.json` is refreshed to reflect the current state.
+5. A focused update brief is returned, scoped to only the changed files.
+
+```typescript
+// update_preview output
+{
+  snapshot_path: string;           // ".capy/preview-state.json"
+  design_system_path: string;      // ".capy/design-system.json"
+  changed_files: string[];         // files changed since last snapshot
+  baseline_created: boolean;       // true if this was the first snapshot
+  used_manual_changed_files: boolean; // true if changedFiles was passed manually
+  warnings: string[];
+  preview_update_brief: PreviewBrief; // same shape as get_preview_brief output
+}
+```
+
+<Note>
+  `update_preview` works even when the repo has no git history. The snapshot is entirely file-hash based.
+</Note>
+
+## Runtime model
+
+Capy's MCP server is a local Node.js process connected to the agent over stdio.
+
+- **Transport:** stdio — no HTTP server, no port, no cloud
+- **Inference cost:** zero — all scanning is static analysis
+- **Dependencies:** `@modelcontextprotocol/sdk`, `glob`, `zod`
+- **Node requirement:** >= 18
+- **Protocol:** MCP `registerTool` with typed `inputSchema` and `outputSchema` validated by Zod
+
+The server is created with `createServer(projectRoot)`, which defaults to `process.cwd()`. You can point it at any directory by passing a path as the first CLI argument:
+
+```bash
+npx capy-mcp /path/to/your/project
+```
+
+Capy gives the agent the map, the rules, and the target. The agent does the heavy lifting.

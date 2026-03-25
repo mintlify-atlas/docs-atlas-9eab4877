@@ -1,0 +1,202 @@
+---
+title: "get_design_system"
+description: "Builds and writes a stable machine-readable design-system artifact."
+---
+
+Call `get_design_system` when the agent needs a durable JSON source of truth for future UI work. Capy scans the repo for CSS variables, inventories components with PascalCase exports, and writes the result to `.capy/design-system.json` (by default). The tool returns the artifact summary as structured output and includes the full artifact in the text content.
+
+<Note>
+  `get_design_system` **writes a file to disk** at `artifactPath` and also returns the full `DesignSystemArtifact` object in `content[0].text`. The `structuredContent` field contains the summary fields only (counts, paths, families). Read the written JSON file or the text content for the complete component and token inventory.
+</Note>
+
+## Parameters
+
+<ParamField path="artifactPath" type="string" default=".capy/design-system.json">
+  Where to write the design-system JSON artifact, relative to the repo root.
+</ParamField>
+
+<ParamField path="mode" type="'build' | 'update'" default="build">
+  Whether this is the first artifact pass (`build`) or an incremental refresh (`update`). Recorded in the artifact's `artifact.mode` field.
+</ParamField>
+
+<ParamField path="changedFiles" type="string[]">
+  Files changed since the previous pass. Recorded in `artifact.changedFiles` and used to focus update-mode guidance.
+</ParamField>
+
+<ParamField path="userGoal" type="string">
+  Optional user request. Kept aligned with the artifact's guidance output.
+</ParamField>
+
+## Response
+
+The `structuredContent` object contains the summary fields below. The full `DesignSystemArtifact` is available in `content[0].text` alongside these fields.
+
+<ResponseField name="artifact_path" type="string" required>
+  The path where Capy wrote the JSON artifact (relative to the repo root).
+</ResponseField>
+
+<ResponseField name="framework" type="'next-app-router' | 'next-pages-router' | 'react-router' | 'react-no-router' | 'unknown'" required>
+  Detected framework for the repo.
+</ResponseField>
+
+<ResponseField name="routing_style" type="'app-router' | 'pages-router' | 'react-router' | 'none' | 'unknown'" required>
+  Detected routing convention.
+</ResponseField>
+
+<ResponseField name="preview_route" type="string" required>
+  The URL path recommended for the `/preview` page.
+</ResponseField>
+
+<ResponseField name="preview_entry_file" type="string" required>
+  The file path recommended as the preview entry point.
+</ResponseField>
+
+<ResponseField name="component_count" type="number" required>
+  Total number of components discovered across all `component_dirs`.
+</ResponseField>
+
+<ResponseField name="css_variable_count" type="number" required>
+  Total number of CSS custom properties extracted from `style_files`.
+</ResponseField>
+
+<ResponseField name="component_dirs" type="string[]" required>
+  Directories Capy scanned for component files.
+</ResponseField>
+
+<ResponseField name="style_files" type="string[]" required>
+  Style files Capy scanned for CSS variables.
+</ResponseField>
+
+<ResponseField name="discovered_families" type="string[]" required>
+  Component family names Capy identified (e.g. `shadcn/ui`, `radix-ui`, `headlessui`).
+</ResponseField>
+
+<ResponseField name="design_system" type="object">
+  Full `DesignSystemArtifact` object. Present in `content[0].text` only — not in `structuredContent`.
+
+  <Expandable title="properties">
+    <ResponseField name="artifact" type="object" required>
+      Metadata about when and how the artifact was generated.
+
+      <Expandable title="properties">
+        <ResponseField name="generatedAt" type="string" required>
+          ISO 8601 timestamp of artifact generation.
+        </ResponseField>
+        <ResponseField name="mode" type="'build' | 'update'" required>
+          The mode passed to the tool.
+        </ResponseField>
+        <ResponseField name="artifactPath" type="string" required>
+          Resolved artifact path.
+        </ResponseField>
+        <ResponseField name="changedFiles" type="string[]" required>
+          Changed files recorded at generation time.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="repo" type="object" required>
+      Framework and routing facts for the repo.
+
+      <Expandable title="properties">
+        <ResponseField name="framework" type="string" required>Detected framework kind.</ResponseField>
+        <ResponseField name="routingStyle" type="string" required>Detected routing style.</ResponseField>
+        <ResponseField name="previewRoute" type="string" required>Recommended preview URL path.</ResponseField>
+        <ResponseField name="previewEntryFile" type="string" required>Recommended preview entry file.</ResponseField>
+        <ResponseField name="packageManager" type="string" required>Detected package manager.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="scan" type="object" required>
+      Directories and files discovered during the repo scan.
+
+      <Expandable title="properties">
+        <ResponseField name="componentDirs" type="string[]" required>Scanned component directories.</ResponseField>
+        <ResponseField name="pageDirs" type="string[]" required>Scanned page/routing directories.</ResponseField>
+        <ResponseField name="styleFiles" type="string[]" required>Scanned style files.</ResponseField>
+        <ResponseField name="uiDirs" type="string[]" required>Scanned primitive UI directories.</ResponseField>
+        <ResponseField name="discoveredFamilies" type="string[]" required>Identified component families.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="tokens" type="object" required>
+      Extracted CSS design tokens.
+
+      <Expandable title="properties">
+        <ResponseField name="cssVariables" type="object[]" required>
+          All extracted CSS custom properties.
+
+          <Expandable title="properties">
+            <ResponseField name="name" type="string" required>Variable name including the `--` prefix.</ResponseField>
+            <ResponseField name="value" type="string" required>Resolved value as written in the source file.</ResponseField>
+            <ResponseField name="category" type="'color' | 'typography' | 'layout' | 'other'" required>Auto-classified token category.</ResponseField>
+            <ResponseField name="file" type="string" required>Source file path (relative to repo root).</ResponseField>
+            <ResponseField name="line" type="number" required>Line number of the declaration.</ResponseField>
+          </Expandable>
+        </ResponseField>
+        <ResponseField name="themeSourceFiles" type="string[]" required>Files used as token sources.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="components" type="object" required>
+      Inventoried component files.
+
+      <Expandable title="properties">
+        <ResponseField name="count" type="number" required>Total component count.</ResponseField>
+        <ResponseField name="items" type="object[]" required>
+          Individual component records.
+
+          <Expandable title="properties">
+            <ResponseField name="name" type="string" required>Primary export name (PascalCase), or the filename if no named export is found.</ResponseField>
+            <ResponseField name="path" type="string" required>File path relative to repo root.</ResponseField>
+            <ResponseField name="exports" type="string[]" required>All PascalCase named exports found in the file.</ResponseField>
+            <ResponseField name="kind" type="'primitive' | 'component' | 'feature' | 'unknown'" required>Component classification based on directory path.</ResponseField>
+          </Expandable>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```json MCP tool call — initial build
+{
+  "name": "get_design_system",
+  "arguments": {
+    "artifactPath": ".capy/design-system.json",
+    "mode": "build"
+  }
+}
+```
+
+```json MCP tool call — incremental update
+{
+  "name": "get_design_system",
+  "arguments": {
+    "mode": "update",
+    "changedFiles": [
+      "src/styles/globals.css",
+      "src/components/ui/Button.tsx"
+    ],
+    "userGoal": "Refresh the design system after updating button styles"
+  }
+}
+```
+
+</CodeGroup>
+
+```typescript TypeScript equivalent
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+const artifact = await writeDesignSystemArtifact("/path/to/project", {
+  artifactPath: ".capy/design-system.json",
+  mode: "build",
+});
+
+// The artifact is written to disk and also returned:
+console.log(artifact.components.count);          // number of discovered components
+console.log(artifact.tokens.cssVariables.length); // number of CSS variables extracted
+console.log(artifact.scan.discoveredFamilies);    // e.g. ["shadcn/ui"]
+```

@@ -1,0 +1,179 @@
+---
+title: "update_preview"
+description: "Diffs the repo against Capy's last snapshot and returns an incremental /preview update brief."
+---
+
+Call `update_preview` after UI edits to get an incremental update brief scoped to what actually changed. Capy hashes tracked source files, compares them against the previous snapshot stored in `.capy/preview-state.json`, refreshes `.capy/design-system.json`, and returns a `PreviewBrief` focused on the changed files.
+
+<Note>
+  **First-run behavior:** If no prior snapshot exists, Capy creates a baseline snapshot and sets `baseline_created: true`. On the first run Capy cannot infer incremental changes, so `changed_files` will be empty and a warning is added. Subsequent runs will detect changes normally.
+</Note>
+
+<Note>
+  **Git-free operation:** `update_preview` does not use git. It tracks changes by hashing source files (`.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss`, `.sass`, `.less`) and comparing SHA-1 digests against the previous snapshot. This works in repos with no git history.
+</Note>
+
+## Parameters
+
+<ParamField path="snapshotPath" type="string" default=".capy/preview-state.json">
+  Path to the file where Capy stores the previous file-hash snapshot, relative to the repo root. Capy reads the prior snapshot from here and writes the new one back to the same path after the diff.
+</ParamField>
+
+<ParamField path="designSystemPath" type="string" default=".capy/design-system.json">
+  Path to the design-system artifact to refresh, relative to the repo root. Capy rewrites this file as part of every `update_preview` run.
+</ParamField>
+
+<ParamField path="changedFiles" type="string[]">
+  Manual override for the changed-files list. When provided, Capy skips the snapshot diff entirely and uses this list directly. Sets `used_manual_changed_files: true` in the response.
+</ParamField>
+
+<ParamField path="userGoal" type="string">
+  Optional user request. Passed through to the preview brief's `instructions` field to keep the update aligned with the task.
+</ParamField>
+
+## Response
+
+<ResponseField name="snapshot_path" type="string" required>
+  The resolved path of the snapshot file that was read and updated.
+</ResponseField>
+
+<ResponseField name="design_system_path" type="string" required>
+  The resolved path of the design-system artifact that was refreshed.
+</ResponseField>
+
+<ResponseField name="changed_files" type="string[]" required>
+  Sorted list of files that changed since the last snapshot. Empty on a first run (`baseline_created: true`) or when no files changed.
+</ResponseField>
+
+<ResponseField name="baseline_created" type="boolean" required>
+  `true` when no prior snapshot was found and Capy created a new baseline. On the first run, incremental diffing is not possible.
+</ResponseField>
+
+<ResponseField name="used_manual_changed_files" type="boolean" required>
+  `true` when the caller supplied `changedFiles` and Capy skipped the snapshot diff.
+</ResponseField>
+
+<ResponseField name="warnings" type="string[]" required>
+  Actionable warnings. Includes a notice when `baseline_created` is `true`, when `used_manual_changed_files` is `true`, and the standard `.gitignore` reminder.
+</ResponseField>
+
+<ResponseField name="preview_update_brief" type="object" required>
+  A full `PreviewBrief` scoped to the detected changes. Identical in shape to the output of [`get_preview_brief`](/api/get-preview-brief).
+
+  <Expandable title="properties">
+    <ResponseField name="project_facts" type="object" required>
+      Detected framework, routing, preview target, and directory layout.
+
+      <Expandable title="properties">
+        <ResponseField name="framework" type="'next-app-router' | 'next-pages-router' | 'react-router' | 'react-no-router' | 'unknown'" required>Detected framework kind.</ResponseField>
+        <ResponseField name="routing_style" type="'app-router' | 'pages-router' | 'react-router' | 'none' | 'unknown'" required>Routing convention in use.</ResponseField>
+        <ResponseField name="preview_route" type="string" required>URL path for the `/preview` page.</ResponseField>
+        <ResponseField name="preview_entry_file" type="string" required>File path the agent should update.</ResponseField>
+        <ResponseField name="package_manager" type="'npm' | 'pnpm' | 'yarn' | 'bun'" required>Detected package manager.</ResponseField>
+        <ResponseField name="likely_component_dirs" type="string[]" required>Directories likely containing components.</ResponseField>
+        <ResponseField name="likely_style_files" type="string[]" required>Style files likely containing design tokens.</ResponseField>
+        <ResponseField name="likely_page_dirs" type="string[]" required>Routing entry-point directories.</ResponseField>
+        <ResponseField name="likely_ui_dirs" type="string[]" required>Primitive UI directories.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="inspection_plan" type="object[]" required>
+      Ordered inspection steps. See [`get_preview_brief`](/api/get-preview-brief) for the full field description.
+
+      <Expandable title="properties">
+        <ResponseField name="step" type="number" required>Step index (1-based).</ResponseField>
+        <ResponseField name="action" type="string" required>Description of the inspection action.</ResponseField>
+        <ResponseField name="targets" type="string[]" required>Files or directories to inspect.</ResponseField>
+        <ResponseField name="reason" type="string" required>Why this step is needed.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="constraints" type="string[]" required>
+      Rules the agent must follow while updating the preview.
+    </ResponseField>
+
+    <ResponseField name="deliverable_spec" type="object" required>
+      Specification for the updated `/preview` page.
+
+      <Expandable title="properties">
+        <ResponseField name="goal" type="string" required>Update-focused goal statement.</ResponseField>
+        <ResponseField name="layout" type="'bidirectional-scroll'" required>Always `"bidirectional-scroll"`.</ResponseField>
+        <ResponseField name="allow_horizontal_rows" type="boolean" required>Always `true`.</ResponseField>
+        <ResponseField name="preview_route" type="string" required>URL route for the preview page.</ResponseField>
+        <ResponseField name="preview_entry_file" type="string" required>File the agent should update.</ResponseField>
+        <ResponseField name="sections" type="string[]" required>Ordered section names for the preview page.</ResponseField>
+        <ResponseField name="use_existing_components_first" type="boolean" required>Always `true`.</ResponseField>
+        <ResponseField name="interaction_features" type="string[]" required>Required interactive behaviors.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="update_strategy" type="string[]" required>
+      Guidance on which parts of the preview to revise, scoped to `changed_files` when available.
+    </ResponseField>
+
+    <ResponseField name="warnings" type="string[]" required>
+      Warnings about the repo state or missing context.
+    </ResponseField>
+
+    <ResponseField name="instructions" type="string" required>
+      Full instruction string for the agent, incorporating the detected changes and `userGoal`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```json MCP tool call — automatic diff
+{
+  "name": "update_preview",
+  "arguments": {
+    "userGoal": "Reflect the latest component changes in /preview"
+  }
+}
+```
+
+```json MCP tool call — manual changed files
+{
+  "name": "update_preview",
+  "arguments": {
+    "changedFiles": [
+      "src/components/Button.tsx",
+      "src/components/Input.tsx",
+      "src/styles/tokens.css"
+    ],
+    "userGoal": "Update /preview to show the new form components"
+  }
+}
+```
+
+```json MCP tool call — custom snapshot path
+{
+  "name": "update_preview",
+  "arguments": {
+    "snapshotPath": ".capy/preview-state.json",
+    "designSystemPath": ".capy/design-system.json"
+  }
+}
+```
+
+</CodeGroup>
+
+```typescript TypeScript equivalent
+import { runPreviewUpdate } from "capy-mcp";
+
+const result = await runPreviewUpdate("/path/to/project", {
+  snapshotPath: ".capy/preview-state.json",
+  designSystemPath: ".capy/design-system.json",
+  userGoal: "Reflect the latest component changes in /preview",
+});
+
+if (result.baselineCreated) {
+  // First run — no incremental diff available yet
+  console.log("Baseline snapshot created. Run again after making changes.");
+} else {
+  console.log("Changed files:", result.changedFiles);
+  console.log("Update instructions:", result.previewBrief.instructions);
+}
+```

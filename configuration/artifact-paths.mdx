@@ -1,0 +1,226 @@
+---
+title: "Artifact paths"
+description: "How to customize where Capy writes .capy/design-system.json and .capy/preview-state.json using per-call path parameters."
+---
+
+By default, Capy writes all artifacts into a `.capy/` directory at the project root. You can override these paths on every tool call or library invocation — useful for monorepos, CI environments, and shared team setups.
+
+---
+
+## Default paths
+
+| Artifact | Default path | Written by |
+|----------|-------------|------------|
+| Design-system artifact | `.capy/design-system.json` | `get_design_system`, `update_preview` |
+| File-hash snapshot | `.capy/preview-state.json` | `update_preview` |
+
+Both paths are relative to the project root passed to the MCP server at startup (or `process.cwd()` if none was provided).
+
+Capy creates parent directories automatically when it writes a file, so you do not need to create the `.capy/` directory (or any custom directory) in advance.
+
+---
+
+## Overriding artifact paths
+
+<Tabs>
+  <Tab title="MCP tool calls">
+    Pass the path parameters directly in the tool input.
+
+    **`get_design_system` — override `artifactPath`:**
+
+    ```json
+    {
+      "tool": "get_design_system",
+      "input": {
+        "artifactPath": "shared/capy/design-system.json",
+        "mode": "build"
+      }
+    }
+    ```
+
+    **`update_preview` — override both paths:**
+
+    ```json
+    {
+      "tool": "update_preview",
+      "input": {
+        "snapshotPath": "tmp/capy/preview-state.json",
+        "designSystemPath": "tmp/capy/design-system.json",
+        "userGoal": "Refresh preview in CI"
+      }
+    }
+    ```
+
+    <Note>
+      `get_preview_brief` does not write any artifacts to disk — it only returns a brief. There are no path parameters to override on that tool.
+    </Note>
+  </Tab>
+
+  <Tab title="Library API">
+    Pass the same parameters to the TypeScript library functions.
+
+    **`writeDesignSystemArtifact` — custom artifact path:**
+
+    ```typescript
+    import { writeDesignSystemArtifact } from "capy-mcp";
+
+    const artifact = await writeDesignSystemArtifact(process.cwd(), {
+      artifactPath: "shared/capy/design-system.json",
+      mode: "build",
+    });
+
+    console.log(artifact.artifact.artifactPath);
+    // → shared/capy/design-system.json
+    ```
+
+    **`runPreviewUpdate` — custom snapshot and design-system paths:**
+
+    ```typescript
+    import { runPreviewUpdate } from "capy-mcp";
+
+    const result = await runPreviewUpdate(process.cwd(), {
+      snapshotPath: "tmp/capy/preview-state.json",
+      designSystemPath: "tmp/capy/design-system.json",
+      userGoal: "Refresh preview in CI",
+    });
+
+    console.log(result.snapshotPath);
+    // → tmp/capy/preview-state.json
+    console.log(result.designSystemPath);
+    // → tmp/capy/design-system.json
+    ```
+
+    **`writePreviewStateSnapshot` — writing a snapshot to an explicit location:**
+
+    ```typescript
+    import {
+      buildPreviewStateSnapshot,
+      writePreviewStateSnapshot,
+    } from "capy-mcp";
+
+    const snapshot = await buildPreviewStateSnapshot(process.cwd());
+
+    await writePreviewStateSnapshot(
+      process.cwd(),
+      "tmp/capy/preview-state.json",
+      snapshot
+    );
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Path parameter reference
+
+| Parameter | Tool | Default | Description |
+|-----------|------|---------|-------------|
+| `artifactPath` | `get_design_system` | `".capy/design-system.json"` | Where to write the design-system JSON artifact, relative to the project root. |
+| `snapshotPath` | `update_preview` | `".capy/preview-state.json"` | Where to read and write the file-hash snapshot, relative to the project root. |
+| `designSystemPath` | `update_preview` | `".capy/design-system.json"` | Where to write the refreshed design-system artifact during a preview update, relative to the project root. |
+
+All three values are relative to the project root. Absolute paths are not supported.
+
+---
+
+## Why you might want custom paths
+
+### Monorepo: one artifact per package
+
+<Tip>
+  In a monorepo, run a separate Capy server instance per package and point each one at its own `.capy/` directory. This keeps each package's design-system artifact isolated and avoids cross-package pollution.
+</Tip>
+
+In a monorepo with packages at `packages/web` and `packages/design-system`, you might want:
+
+```
+packages/
+  web/
+    .capy/
+      design-system.json     ← web app's artifact
+      preview-state.json
+  design-system/
+    .capy/
+      design-system.json     ← design system package's artifact
+      preview-state.json
+```
+
+To achieve this, run a separate `capy-mcp` process for each package, passing the package directory as the project root:
+
+```json
+{
+  "mcpServers": {
+    "capy-web": {
+      "command": "npx",
+      "args": ["-y", "capy-mcp", "/path/to/packages/web"]
+    },
+    "capy-design-system": {
+      "command": "npx",
+      "args": ["-y", "capy-mcp", "/path/to/packages/design-system"]
+    }
+  }
+}
+```
+
+Alternatively, use a single server at the repo root and pass explicit `artifactPath` values to route each package's artifact to the right place:
+
+```typescript
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+const repoRoot = "/path/to/monorepo";
+
+await writeDesignSystemArtifact(repoRoot, {
+  artifactPath: "packages/web/.capy/design-system.json",
+});
+
+await writeDesignSystemArtifact(repoRoot, {
+  artifactPath: "packages/design-system/.capy/design-system.json",
+});
+```
+
+### CI: write artifacts to a temp directory
+
+In CI pipelines you may want to write artifacts somewhere ephemeral to avoid accidentally committing them or polluting the working tree:
+
+```typescript
+import { runPreviewUpdate } from "capy-mcp";
+
+const result = await runPreviewUpdate(process.cwd(), {
+  snapshotPath: "tmp/capy/preview-state.json",
+  designSystemPath: "tmp/capy/design-system.json",
+});
+```
+
+Add `tmp/` to `.gitignore` so these files are never staged:
+
+```text
+# Capy CI artifacts
+tmp/capy/
+```
+
+### Shared team artifact committed to the repo
+
+Some teams want to commit a canonical design-system artifact that any agent or CI step can load without running a full scan. Route the artifact to a stable, well-known location in the repo:
+
+```typescript
+import { writeDesignSystemArtifact } from "capy-mcp";
+
+await writeDesignSystemArtifact(process.cwd(), {
+  artifactPath: "shared/capy/design-system.json",
+  mode: "build",
+});
+```
+
+Then commit `shared/capy/design-system.json` and reference it in your agent setup instructions:
+
+```text
+Before writing any UI code, load shared/capy/design-system.json.
+```
+
+Update the committed artifact by running `get_design_system` with `mode: "update"` whenever the design system changes — or wire it into a CI step that runs on pushes to main.
+
+---
+
+## How Capy creates directories
+
+Capy calls an internal `writeFileSafe()` helper before writing any artifact. This helper creates all parent directories in the path (equivalent to `mkdir -p`) if they do not exist. You never need to create the target directory manually — pointing `artifactPath` at a non-existent path like `packages/web/.capy/design-system.json` will create `packages/web/.capy/` automatically on the first write.

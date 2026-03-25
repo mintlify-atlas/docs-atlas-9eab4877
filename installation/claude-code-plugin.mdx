@@ -1,0 +1,157 @@
+---
+title: "Claude Code Skill Pack"
+description: "Connect capy-mcp to Claude Code and install three slash-command skills for preview building, design-system extraction, and incremental updates."
+---
+
+The Capy Claude Code Skill Pack bundles two things:
+
+1. **An `.mcp.json` config** that auto-connects `capy-mcp` to Claude Code via `npx`
+2. **Three slash-command skills** that give Claude Code step-by-step instructions for each Capy workflow
+
+No global installation is needed. The MCP server is fetched on demand via `npx`.
+
+## Setup
+
+<Steps>
+  <Step title="Add .mcp.json to your project root">
+    Create or update `.mcp.json` in the root of your React or Next.js project with the following content. Claude Code picks up this file automatically when you open the project.
+
+    ```json .mcp.json
+    {
+      "mcpServers": {
+        "capy-mcp": {
+          "command": "npx",
+          "args": ["-y", "capy-mcp@latest"]
+        }
+      }
+    }
+    ```
+
+    This config tells Claude Code to launch `capy-mcp@latest` as a stdio MCP server using `npx`. The `-y` flag skips the npm install prompt, and `@latest` ensures you always get the most recent release.
+
+    <Note>
+      Node.js >= 18 must be available on your `PATH`. Run `node --version` to confirm.
+    </Note>
+  </Step>
+
+  <Step title="Copy the skill files into your project">
+    Capy skills are Markdown files that Claude Code loads as slash commands. Copy the three skill directories into your project at the path Claude Code expects for skills (typically `.claude/skills/` or a path configured in your Claude Code settings).
+
+    ```
+    .claude/
+    └── skills/
+        ├── preview/
+        │   └── SKILL.md
+        ├── design-system/
+        │   └── SKILL.md
+        └── update-preview/
+            └── SKILL.md
+    ```
+  </Step>
+
+  <Step title="Verify the MCP connection">
+    Open Claude Code in your project. The MCP server status indicator should show `capy-mcp` as connected. If it does not, check that Node >= 18 is on your `PATH` and that `.mcp.json` is in the project root (not a subdirectory).
+  </Step>
+
+  <Step title="Run your first skill">
+    In a Claude Code chat, type `/capy:preview` to build the preview page, `/capy:design-system` to extract the design-system artifact, or `/capy:update-preview` to apply incremental updates.
+  </Step>
+</Steps>
+
+## Skills
+
+### `/capy:preview` — Build Preview Page
+
+**When to use:** You want to create a `/preview` component catalog or preview page from scratch.
+
+This skill walks Claude Code through the full preview build workflow:
+
+<Steps>
+  <Step title="Get the brief">
+    Calls `mcp__capy-mcp__get_preview_brief` with `task: "build_preview"` to retrieve the repo map, inspection plan, constraints, and deliverable spec.
+  </Step>
+  <Step title="Inspect the codebase">
+    Executes every step in the returned `inspection_plan` — reading all target files, noting existing components, styles, and layout patterns.
+  </Step>
+  <Step title="Follow constraints exactly">
+    The brief includes a `constraints` object. The skill instructs Claude Code to obey every rule: frameworks, styling approach, file locations, and do/don't lists.
+  </Step>
+  <Step title="Build the preview page">
+    Creates or overwrites the file at `deliverable_spec.preview_entry_file`, reusing existing components before creating new ones and implementing all sections listed in the spec.
+  </Step>
+  <Step title="Persist the design system">
+    After building, calls `mcp__capy-mcp__get_design_system` with `mode: "build"` to write `.capy/design-system.json`.
+  </Step>
+  <Step title="Report results">
+    Summarizes the file path, sections implemented, and components reused vs. created.
+  </Step>
+</Steps>
+
+---
+
+### `/capy:design-system` — Extract Design System Artifact
+
+**When to use:** You want to catalog the repo's design tokens, components, and CSS variables into a machine-readable JSON file.
+
+This skill extracts and persists the design system:
+
+<Steps>
+  <Step title="Build the artifact">
+    Calls `mcp__capy-mcp__get_design_system` with `mode: "build"` (or `mode: "update"` if you ask to refresh an existing artifact). Writes the result to `.capy/design-system.json`.
+  </Step>
+  <Step title="Report results">
+    Summarizes the number of components found, number of CSS variables and design tokens extracted, any warnings or issues, and the artifact path.
+  </Step>
+  <Step title="Suggest next steps">
+    Lets you know you can run `/capy:preview` to build a preview page using the extracted design system.
+  </Step>
+</Steps>
+
+<Tip>
+  Use `mode: "update"` when you already have a `.capy/design-system.json` and want to refresh it after code changes, rather than rebuilding from scratch.
+</Tip>
+
+---
+
+### `/capy:update-preview` — Incremental Preview Refresh
+
+**When to use:** The `/preview` page already exists and you need it to reflect recent code changes.
+
+This skill performs a targeted, diff-based update:
+
+<Steps>
+  <Step title="Get the update brief">
+    Calls `mcp__capy-mcp__update_preview` to diff the current repo against Capy's last file-hash snapshot (`.capy/preview-state.json`). Returns only what changed.
+  </Step>
+  <Step title="Read only changed files">
+    Reads only the files listed in the diff — not the entire codebase. This keeps the update fast regardless of repo size.
+  </Step>
+  <Step title="Make targeted edits">
+    Updates the existing preview page with surgical edits: adds sections for new components, updates sections for modified components, removes sections for deleted components. Never rewrites the entire file.
+  </Step>
+  <Step title="Report results">
+    Summarizes sections added, updated, and removed.
+  </Step>
+</Steps>
+
+<Warning>
+  This skill requires an existing `/preview` page and a `.capy/preview-state.json` snapshot. If neither exists, run `/capy:preview` first to do the initial build.
+</Warning>
+
+## Skill invocation reference
+
+| Slash command | Skill | When to use |
+|---------------|-------|-------------|
+| `/capy:preview` | `preview/SKILL.md` | Build `/preview` from scratch |
+| `/capy:design-system` | `design-system/SKILL.md` | Extract design tokens and component catalog |
+| `/capy:update-preview` | `update-preview/SKILL.md` | Incrementally sync `/preview` after code changes |
+
+## MCP tools used by the skills
+
+All three skills call tools exposed by the `capy-mcp` MCP server. The server must be connected (via `.mcp.json`) for the skills to work.
+
+| MCP tool | Called by |
+|----------|-----------|
+| `mcp__capy-mcp__get_preview_brief` | `/capy:preview` |
+| `mcp__capy-mcp__get_design_system` | `/capy:preview`, `/capy:design-system` |
+| `mcp__capy-mcp__update_preview` | `/capy:update-preview` |
